@@ -1,0 +1,49 @@
+name: Build DriftClock screensaver
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Force rebuild even if nothing changed
+        required: false
+        default: "false"
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Build
+        shell: pwsh
+        run: |
+          msbuild DriftClock.sln /p:Configuration=Release /p:Platform=x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Collect outputs
+        shell: pwsh
+        run: |
+          $root = "src\DriftClock\bin\Release"
+          $output = "dist"
+          New-Item -ItemType Directory -Force -Path $output | Out-Null
+          # Find the deepest DriftClock.exe / DriftClock.scr under bin\Release
+          $exe = Get-ChildItem -Path $root -Recurse -Filter DriftClock.exe | Sort-Object { $_.FullName.Length } -Descending | Select-Object -First 1
+          $scr = Get-ChildItem -Path $root -Recurse -Filter DriftClock.scr | Sort-Object { $_.FullName.Length } -Descending | Select-Object -First 1
+          if ($scr) { Copy-Item $scr.FullName -Destination (Join-Path $output "DriftClock.scr") -Force }
+          if ($exe) { Copy-Item $exe.FullName -Destination (Join-Path $output "DriftClock.exe") -Force }
+          Write-Output "Collected artifacts from root=$root"
+          Get-ChildItem $output
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: DriftClock
+          path: dist
+          if-no-files-found: error
