@@ -24,7 +24,7 @@ jobs:
       - name: Build
         shell: pwsh
         run: |
-          msbuild DriftClock.sln /p:Configuration=Release /p:Platform=x64
+          msbuild DriftClock.sln /p:Configuration=Release /p:Platform="Any CPU"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Collect outputs
