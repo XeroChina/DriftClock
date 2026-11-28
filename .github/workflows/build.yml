@@ -22,33 +22,32 @@ jobs:
         id: build
         shell: pwsh
         run: |
-          Set-Location src/DriftClock
-          dotnet build -c Release 2>&1 | Tee-Object -FilePath "$env:GITHUB_WORKSPACE\build.log" | Write-Host
+          dotnet build "src/DriftClock/DriftClock.csproj" -c Release *> build.log
           $code = $LASTEXITCODE
-          Set-Content -Path "$env:GITHUB_WORKSPACE\build.exitcode" -Value $code
-          exit $code
+          Write-Output "=== BUILD LOG (run ${{ github.run_number }}) ==="
+          Get-Content build.log
+          Write-Output "=== EXIT CODE: $code ==="
+          "exitcode=$code" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          exit 0
 
       - name: Show build log
         if: always()
         shell: pwsh
         run: |
-          Write-Output "=== build.log contents ==="
-          Get-Content "$env:GITHUB_WORKSPACE\build.log" -ErrorAction SilentlyContinue
-          Write-Output "=== exitcode ==="
-          Get-Content "$env:GITHUB_WORKSPACE\build.exitcode" -ErrorAction SilentlyContinue
+          Write-Output "=== BUILD LOG (run ${{ github.run_number }}) ==="
+          Get-Content build.log
+          Write-Output "=== EXIT CODE: ${{ steps.build.outputs.exitcode }} ==="
 
       - name: Upload build log artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: build-log-${{ github.run_number }}
-          path: |
-            build.log
-            build.exitcode
-          if-no-files-found: warn
+          name: build-log
+          path: build.log
+          if-no-files-found: error
 
       - name: Collect outputs
-        if: steps.build.outcome == 'success'
+        if: steps.build.outputs.exitcode == '0'
         shell: pwsh
         run: |
           $root = "src\DriftClock\bin\Release"
@@ -63,9 +62,9 @@ jobs:
           Get-ChildItem $output
 
       - name: Upload screensaver artifact
-        if: steps.build.outcome == 'success'
+        if: steps.build.outputs.exitcode == '0'
         uses: actions/upload-artifact@v4
         with:
-          name: DriftClock-${{ github.run_number }}
+          name: DriftClock
           path: dist
           if-no-files-found: error
