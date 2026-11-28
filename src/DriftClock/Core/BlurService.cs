@@ -81,15 +81,21 @@ namespace DriftClock
             int w = src.Width, h = src.Height;
             using (var a = Lock(src))
             {
-                using (var b = new Bitmap(w, h, PixelFormat.Format32bppPArgb))
+                using (var bmp2 = new Bitmap(w, h, PixelFormat.Format32bppPArgb))
                 {
-                    // Horizontal
-                    BlurPass(a.Data, b.Data, w, h, radius, true);
-                    // Vertical
-                    using (var c = new Bitmap(w, h, PixelFormat.Format32bppPArgb))
+                    using (var b = Lock(bmp2))
                     {
-                        BlurPass(b.Data, c.Data, w, h, radius, false);
-                        return (Bitmap)c.Clone();
+                        // Horizontal
+                        BlurPass(a.Data, b.Data, w, h, radius, true);
+                        // Vertical
+                        using (var bmp3 = new Bitmap(w, h, PixelFormat.Format32bppPArgb))
+                        {
+                            using (var c = Lock(bmp3))
+                            {
+                                BlurPass(b.Data, c.Data, w, h, radius, false);
+                                return (Bitmap)bmp3.Clone();
+                            }
+                        }
                     }
                 }
             }

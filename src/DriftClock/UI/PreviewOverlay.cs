@@ -15,7 +15,7 @@ namespace DriftClock
         private const int WS_EX_TOOLWINDOW = 0x80;
         private const int WS_EX_TOPMOST = 0x8;
 
-        private readonly ClockRenderer _renderer;
+        private ClockRenderer _renderer;
         private readonly Timer _timer;
         private readonly DateTime _epoch = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         private readonly DataService _data;

@@ -4,23 +4,28 @@ using System.Drawing;
 using System.Drawing.Text;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Linq;
 
 namespace DriftClock
 {
     /// <summary>
-    /// Loads bundled SIL-OFL fonts from embedded resources so the clock can look good even on machines that do not
-    /// have those fonts installed. Falls back to a system font if a requested family is not available.
+    /// Loads bundled SIL-OFL fonts from embedded resources using the GDI32 AddFontMemResourceEx API
+    /// (.NET Framework 4.8 does not have PrivateFontCollection.AddFontMemory which was added in .NET 6).
+    /// Falls back to a system font if a requested family is not available.
     /// </summary>
     public static class FontLoader
     {
-        private static readonly PrivateFontCollection _embedded = new PrivateFontCollection();
+        [DllImport("gdi32.dll", SetLastError = true)]
+        private static extern IntPtr AddFontMemResourceEx(IntPtr pbFont, uint cbFont, IntPtr pdv, [In] ref uint pcFonts);
+
         private static readonly HashSet<string> _loaded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private static readonly List<FontFamily> _embedded = new List<FontFamily>();
+        private static readonly List<IntPtr> _handles = new List<IntPtr>();
         private static readonly object _lock = new object();
 
         /// <summary>
-        /// Bundled families we ship. Each maps to the resource base name without the folder prefix.
-        /// Add a .ttf/.otf under Fonts/ in the project and list it here to make it available.
+        /// Bundled families we ship. Each maps to the TTF's internal family name, not the filename.
         /// </summary>
         public static readonly string[] BundledFamilies =
         {
@@ -37,10 +42,6 @@ namespace DriftClock
             "Segoe UI",
         };
 
-        /// <summary>
-        /// All font families currently usable — bundled ones first, then a pick of system fonts that look good at
-        /// large sizes. Used to populate the settings dropdown.
-        /// </summary>
         public static string[] AvailableFamilies
         {
             get
@@ -51,7 +52,6 @@ namespace DriftClock
                 {
                     foreach (FontFamily ff in installed.Families)
                     {
-                        // Only suggest the ones we'd actually pick by default so the list stays short.
                         if (SystemFallback.Contains(ff.Name, StringComparer.OrdinalIgnoreCase)
                             || ff.Name.StartsWith("Segoe UI Variable"))
                         {
@@ -63,10 +63,6 @@ namespace DriftClock
             }
         }
 
-        /// <summary>
-        /// Ensures the embedded fonts are loaded into the PrivateFontCollection, called once before any use.
-        /// Safe to call from multiple threads.
-        /// </summary>
         private static void EnsureLoaded()
         {
             if (_loaded.Count > 0) return;
@@ -74,7 +70,6 @@ namespace DriftClock
             {
                 if (_loaded.Count > 0) return;
                 Assembly asm = Assembly.GetExecutingAssembly();
-                string prefix = asm.GetName().Name + ".Fonts.";
                 foreach (string name in asm.GetManifestResourceNames())
                 {
                     if (!name.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase)
@@ -89,14 +84,23 @@ namespace DriftClock
                             int len = (int)stream.Length;
                             var bytes = new byte[len];
                             stream.Read(bytes, 0, len);
-                            unsafe
+
+                            // Pin the byte array so AddFontMemResourceEx can read it safely across calls.
+                            var handle = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+                            try
                             {
-                                fixed (byte* ptr = bytes)
+                                uint numFonts = 0;
+                                IntPtr hFont = AddFontMemResourceEx(handle.AddrOfPinnedObject(), (uint)len, IntPtr.Zero, ref numFonts);
+                                if (hFont != IntPtr.Zero && numFonts > 0)
                                 {
-                                    _embedded.AddFontMemory((IntPtr)ptr, len);
+                                    _handles.Add(hFont);
+                                    _loaded.Add(friendly);
                                 }
                             }
-                            _loaded.Add(friendly);
+                            finally
+                            {
+                                handle.Free();
+                            }
                         }
                     }
                     catch
@@ -107,49 +111,55 @@ namespace DriftClock
             }
         }
 
-        /// <summary>
-        /// Returns a <see cref="FontFamily"/> for the requested name, falling back through the bundled list
-        /// and then the system fallback chain if the exact name is not found.
-        /// </summary>
         public static FontFamily Resolve(string preferred)
         {
             EnsureLoaded();
-            var all = new List<FontFamily>(_embedded.Families);
-            using (var installed = new InstalledFontCollection())
-                all.AddRange(installed.Families);
 
-            // 1. exact match
+            // 1. exact match (font is now registered with GDI, FontFamily ctor should find it)
             if (!string.IsNullOrEmpty(preferred))
             {
-                foreach (FontFamily ff in all)
-                    if (string.Equals(ff.Name, preferred, StringComparison.OrdinalIgnoreCase))
-                        return ff;
+                FontFamily found = TryCreate(preferred);
+                if (found != null) return found;
             }
-            // 2. bundled default
+            // 2. bundled defaults
             foreach (string name in BundledFamilies)
-                foreach (FontFamily ff in all)
-                    if (string.Equals(ff.Name, name, StringComparison.OrdinalIgnoreCase))
-                        return ff;
+            {
+                FontFamily found = TryCreate(name);
+                if (found != null) return found;
+            }
             // 3. system fallback
             foreach (string name in SystemFallback)
-                foreach (FontFamily ff in all)
-                    if (string.Equals(ff.Name, name, StringComparison.OrdinalIgnoreCase))
-                        return ff;
+            {
+                FontFamily found = TryCreate(name);
+                if (found != null) return found;
+            }
 
-            // absolute last resort
             return FontFamily.GenericSansSerif;
         }
 
-        /// <summary>True when the requested family is actually available (embedded or installed).</summary>
+        /// <summary>Try to create a FontFamily by name; return null if unavailable.</summary>
+        private static FontFamily TryCreate(string name)
+        {
+            try
+            {
+                // FontFamily constructor throws ArgumentException for unknown names on some platforms;
+                // the InstalledFontCollection lookup is more reliable on net48.
+                using (var fc = new InstalledFontCollection())
+                    foreach (FontFamily ff in fc.Families)
+                        if (string.Equals(ff.Name, name, StringComparison.OrdinalIgnoreCase))
+                            return ff;
+                // Registered-but-not-in-InstalledFontCollection (AddFontMemResourceEx) — direct ctor.
+                return new FontFamily(name);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
         public static bool IsAvailable(string name)
         {
-            EnsureLoaded();
-            var all = new List<FontFamily>(_embedded.Families);
-            using (var installed = new InstalledFontCollection())
-                all.AddRange(installed.Families);
-            foreach (FontFamily ff in all)
-                if (string.Equals(ff.Name, name, StringComparison.OrdinalIgnoreCase)) return true;
-            return false;
+            return Resolve(name) != FontFamily.GenericSansSerif;
         }
     }
 }
