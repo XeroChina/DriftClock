@@ -93,7 +93,7 @@ namespace DriftClock
                             {
                                 fixed (byte* ptr = bytes)
                                 {
-                                    _embedded.AddFontMemory(ptr, len);
+                                    _embedded.AddFontMemory((IntPtr)ptr, len);
                                 }
                             }
                             _loaded.Add(friendly);

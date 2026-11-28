@@ -237,10 +237,9 @@ namespace DriftClock
 
             // Helper: draw a time string confined to a clip rect, with an optional vertical scale + translate
             // so the content emerges from its resting edge.
-            Action<string, RectangleF, float, float, RectangleF> drawInClip = (text, clipRect, scale, fromEdge, sourceRect) =>
+            Action<string, RectangleF, float, float> drawInClip = (text, clipRect, scale, fromEdge) =>
             {
                 if (scale <= 0.001f) return;
-                int oldClip = g.GetClip().GetBounds().IsEmpty ? 0 : 1;
                 var oldState = g.Save();
                 g.SetClip(clipRect, CombineMode.Intersect);
                 // scale around the middle horizontal line of the full time area
@@ -263,15 +262,15 @@ namespace DriftClock
             var topClip = new RectangleF(left, timeTop, timeRight - left, timeMid - timeTop);
             float topScaleOld = Math.Max(0f, 1f - progress * 2f);          // 1 → 0
             float topScaleNew = Math.Max(0f, (progress - 0.5f) * 2f);        // 0 → 1
-            drawInClip(oldTime, topClip, topScaleOld, timeMid, topClip);
-            drawInClip(newTime, topClip, topScaleNew, timeMid, topClip);
+            drawInClip(oldTime, topClip, topScaleOld, timeMid);
+            drawInClip(newTime, topClip, topScaleNew, timeMid);
 
             // Bottom half panel: old time collapses up, new time emerges from the split line downward.
             var botClip = new RectangleF(left, timeMid, timeRight - left, timeBottom - timeMid);
             float botScaleOld = Math.Max(0f, 1f - progress * 2f);          // 1 → 0
             float botScaleNew = Math.Max(0f, (progress - 0.5f) * 2f);        // 0 → 1
-            drawInClip(oldTime, botClip, botScaleOld, timeMid, botClip);
-            drawInClip(newTime, botClip, botScaleNew, timeMid, botClip);
+            drawInClip(oldTime, botClip, botScaleOld, timeMid);
+            drawInClip(newTime, botClip, botScaleNew, timeMid);
         }
 
         /// <summary>1 while the corner block is clear of the clock, 0 when the clock runs over it.</summary>
