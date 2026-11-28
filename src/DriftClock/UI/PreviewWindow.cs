@@ -24,7 +24,7 @@ namespace DriftClock
         private readonly IntPtr _parent;
         private readonly DataService _data;
         private readonly Settings _settings;
-        private readonly ClockRenderer _renderer = new ClockRenderer();
+        private readonly ClockRenderer _renderer;
         private readonly Timer _timer = new Timer { Interval = 1000 };
 
         public PreviewWindow(IntPtr parent, DataService data, Settings settings)
@@ -32,6 +32,7 @@ namespace DriftClock
             _parent = parent;
             _data = data;
             _settings = settings;
+            _renderer = new ClockRenderer(settings);
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
             BackColor = Color.Black;
             _timer.Tick += (s, a) =>

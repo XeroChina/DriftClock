@@ -90,14 +90,20 @@ namespace DriftClock
 
         public void Start()
         {
+            Stop();
             _weatherTimer = new System.Threading.Timer(_ => RefreshWeather(), null, 0, (int)TimeSpan.FromMinutes(30).TotalMilliseconds);
             _calendarTimer = new System.Threading.Timer(_ => RefreshCalendar(), null, 0, (int)TimeSpan.FromMinutes(15).TotalMilliseconds);
         }
 
+        public void Stop()
+        {
+            if (_weatherTimer != null) { _weatherTimer.Dispose(); _weatherTimer = null; }
+            if (_calendarTimer != null) { _calendarTimer.Dispose(); _calendarTimer = null; }
+        }
+
         public void Dispose()
         {
-            if (_weatherTimer != null) _weatherTimer.Dispose();
-            if (_calendarTimer != null) _calendarTimer.Dispose();
+            Stop();
         }
 
         /// <summary>Cheap to call every second: recomputed at most once per minute or after a refresh.</summary>

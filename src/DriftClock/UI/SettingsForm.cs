@@ -24,7 +24,12 @@ namespace DriftClock
         private readonly Label _chosen = new Label();
         private readonly Button _clear = new Button();
         private readonly CheckBox _weather = new CheckBox(), _battery = new CheckBox(), _month = new CheckBox(),
-                                  _events = new CheckBox(), _12h = new CheckBox(), _fahrenheit = new CheckBox();
+                                  _events = new CheckBox(), _12h = new CheckBox(), _fahrenheit = new CheckBox(),
+                                  _blur = new CheckBox();
+        private readonly TrackBar _blurStrength = new TrackBar();
+        private readonly Label _blurStrengthValue = new Label();
+        private readonly TrackBar _blurDarken = new TrackBar();
+        private readonly Label _blurDarkenValue = new Label();
         private readonly TextBox _ical = new TextBox();
         private readonly TrackBar _night = new TrackBar();
         private readonly Label _nightValue = new Label();
@@ -33,8 +38,11 @@ namespace DriftClock
         private readonly TrackBar _maxBright = new TrackBar();
         private readonly Label _maxBrightValue = new Label();
         private readonly DateTimePicker _nightFrom = new DateTimePicker(), _nightTo = new DateTimePicker();
-        private readonly Button _ok = new Button(), _cancel = new Button();
+        private readonly ComboBox _fontCombo = new ComboBox();
+        private readonly Button _ok = new Button(), _cancel = new Button(), _preview = new Button();
         private readonly float _scale;
+        private PreviewOverlay _previewOverlay;
+        private readonly DataService _previewData;
 
         public SettingsForm(Settings settings)
         {
@@ -55,7 +63,7 @@ namespace DriftClock
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(S(424), S(602));
+            ClientSize = new Size(S(424), S(760));
 
             Add(Lbl("Location (for weather and sunset/sunrise)", 12, 10, 398));
             Place(_search, 12, 32, 290, 24);
@@ -110,27 +118,111 @@ namespace DriftClock
             Place(_nightValue, 360, 466, 50, 20);
             _night.Scroll += (s, e) => _nightValue.Text = _night.Value + "%";
 
-            Add(Lbl("Night hours when sunrise/sunset isn't available:", 12, 510, 398));
+            Check(_blur, "Blur desktop behind clock (captured when saver starts)", 12, 486);
+            _blur.CheckedChanged += (s, e) => { _blurStrength.Enabled = _blurDarken.Enabled = _blur.Checked; _blurStrengthValue.Enabled = _blurDarkenValue.Enabled = _blur.Checked; };
+            Add(Lbl("Blur strength", 32, 508, 200));
+            _blurStrength.Minimum = 10;
+            _blurStrength.Maximum = 100;
+            _blurStrength.TickFrequency = 10;
+            Place(_blurStrength, 32, 528, 320, 40);
+            Place(_blurStrengthValue, 360, 534, 50, 20);
+            _blurStrength.Scroll += (s, e) => _blurStrengthValue.Text = _blurStrength.Value + "%";
+            Add(Lbl("Darken overlay (higher = dimmer desktop)", 32, 564, 260));
+            _blurDarken.Minimum = 0;
+            _blurDarken.Maximum = 100;
+            _blurDarken.TickFrequency = 10;
+            Place(_blurDarken, 32, 584, 320, 40);
+            Place(_blurDarkenValue, 360, 590, 50, 20);
+            _blurDarken.Scroll += (s, e) => _blurDarkenValue.Text = _blurDarken.Value + "%";
+
+            Add(Lbl("Clock font", 12, 622, 200));
+            _fontCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+            foreach (string name in FontLoader.AvailableFamilies) _fontCombo.Items.Add(name);
+            Place(_fontCombo, 12, 644, 398, 24);
+
+            Add(Lbl("Night hours when sunrise/sunset isn't available:", 12, 682, 398));
             foreach (var p in new[] { _nightFrom, _nightTo })
             {
                 p.Format = DateTimePickerFormat.Custom;
                 p.CustomFormat = "HH:mm";
                 p.ShowUpDown = true;
             }
-            Place(_nightFrom, 12, 532, 70, 24);
-            Add(Lbl("to", 92, 536, 28));
-            Place(_nightTo, 124, 532, 70, 24);
+            Place(_nightFrom, 12, 704, 70, 24);
+            Add(Lbl("to", 92, 708, 28));
+            Place(_nightTo, 124, 704, 70, 24);
 
-            Place(_ok, 254, 564, 75, 28);
+            Place(_ok, 254, 736, 75, 28);
             _ok.Text = "OK";
             _ok.Click += (s, e) => Save();
-            Place(_cancel, 335, 564, 75, 28);
+            Place(_cancel, 335, 736, 75, 28);
             _cancel.Text = "Cancel";
             _cancel.DialogResult = DialogResult.Cancel;
+            Place(_preview, 12, 736, 110, 28);
+            _preview.Text = "Preview overlay";
+            _preview.Click += (s, e) => TogglePreview();
             AcceptButton = _ok;
             CancelButton = _cancel;
 
             LoadValues();
+            _previewData = new DataService(_settings);
+        }
+
+        /// <summary>A live snapshot of whatever the form controls currently say, without writing to disk.</summary>
+        public Settings CurrentSettings
+        {
+            get
+            {
+                var s = new Settings
+                {
+                    LocationName = _locName,
+                    Latitude = _lat,
+                    Longitude = _lon,
+                    Use12Hour = _12h.Checked,
+                    UseFahrenheit = _fahrenheit.Checked,
+                    ShowWeather = _weather.Checked,
+                    ShowBattery = _battery.Checked,
+                    ShowMonthGrid = _month.Checked,
+                    ShowEvents = _events.Checked,
+                    ICalUrl = _ical.Text.Trim().Length == 0 ? null : _ical.Text.Trim(),
+                    NightBrightnessPercent = _night.Value,
+                    MaxBrightnessPercent = _maxBright.Value,
+                    BurnInLevel = Math.Max(BurnIn.Off, Math.Min(BurnIn.High, _burnIn.SelectedIndex)),
+                    ManualNightStart = _nightFrom.Value.TimeOfDay,
+                    ManualNightEnd = _nightTo.Value.TimeOfDay,
+                    ClockFontFamily = (string)_fontCombo.SelectedItem,
+                    UseBlurBackground = _blur.Checked,
+                    BlurStrengthPercent = _blurStrength.Value,
+                    BlurDarkenPercent = _blurDarken.Value,
+                };
+                return s;
+            }
+        }
+
+        private void TogglePreview()
+        {
+            if (_previewOverlay != null && _previewOverlay.IsHandleCreated)
+            {
+                _previewOverlay.Close();
+                _previewOverlay.Dispose();
+                _previewOverlay = null;
+                _preview.Text = "Preview overlay";
+                return;
+            }
+            _previewOverlay = new PreviewOverlay(_settings, _previewData, this);
+            _previewOverlay.Show();
+            _preview.Text = "Hide preview";
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (_previewOverlay != null && _previewOverlay.IsHandleCreated)
+            {
+                _previewOverlay.Close();
+                _previewOverlay.Dispose();
+                _previewOverlay = null;
+            }
+            _previewData.Stop();
+            base.OnFormClosing(e);
         }
 
         private void LoadValues()
@@ -151,6 +243,14 @@ namespace DriftClock
             _nightValue.Text = _night.Value + "%";
             _nightFrom.Value = DateTime.Today + _settings.ManualNightStart;
             _nightTo.Value = DateTime.Today + _settings.ManualNightEnd;
+            _blur.Checked = _settings.UseBlurBackground;
+            _blurStrength.Value = Math.Max(10, Math.Min(100, _settings.BlurStrengthPercent));
+            _blurStrengthValue.Text = _blurStrength.Value + "%";
+            _blurDarken.Value = Math.Max(0, Math.Min(100, _settings.BlurDarkenPercent));
+            _blurDarkenValue.Text = _blurDarken.Value + "%";
+            _blurStrength.Enabled = _blurDarken.Enabled = _blur.Checked;
+            _blurStrengthValue.Enabled = _blurDarkenValue.Enabled = _blur.Checked;
+            PickFont(_settings.ClockFontFamily);
             ShowChosen();
         }
 
@@ -172,6 +272,20 @@ namespace DriftClock
                     _burnInHint.Text = "moves over the whole screen";
                     break;
             }
+        }
+
+        private void PickFont(string preferred)
+        {
+            if (!string.IsNullOrEmpty(preferred))
+            {
+                for (int i = 0; i < _fontCombo.Items.Count; i++)
+                    if (string.Equals((string)_fontCombo.Items[i], preferred, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _fontCombo.SelectedIndex = i;
+                        return;
+                    }
+            }
+            _fontCombo.SelectedIndex = 0; // first available (bundled default)
         }
 
         private void ShowChosen()
@@ -244,6 +358,10 @@ namespace DriftClock
             _settings.BurnInLevel = Math.Max(BurnIn.Off, Math.Min(BurnIn.High, _burnIn.SelectedIndex));
             _settings.ManualNightStart = _nightFrom.Value.TimeOfDay;
             _settings.ManualNightEnd = _nightTo.Value.TimeOfDay;
+            _settings.ClockFontFamily = (string)_fontCombo.SelectedItem;
+            _settings.UseBlurBackground = _blur.Checked;
+            _settings.BlurStrengthPercent = _blurStrength.Value;
+            _settings.BlurDarkenPercent = _blurDarken.Value;
 
             try
             {

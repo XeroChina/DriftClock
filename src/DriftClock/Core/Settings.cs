@@ -24,6 +24,10 @@ namespace DriftClock
         public int BurnInLevel { get; set; }
         public TimeSpan ManualNightStart { get; set; }
         public TimeSpan ManualNightEnd { get; set; }
+        public string ClockFontFamily { get; set; }
+        public bool UseBlurBackground { get; set; }
+        public int BlurStrengthPercent { get; set; }   // 1-30, captured at saver start
+        public int BlurDarkenPercent { get; set; }      // 0-100, 100 = pure black on top
 
         public Settings()
         {
@@ -34,6 +38,9 @@ namespace DriftClock
             BurnInLevel = BurnIn.Normal;
             ManualNightStart = TimeSpan.FromHours(23);
             ManualNightEnd = TimeSpan.FromHours(7);
+            UseBlurBackground = false;
+            BlurStrengthPercent = 40;   // mapped down to a concrete radius at capture time
+            BlurDarkenPercent = 70;     // 70% black overlay on the blurred desktop
         }
 
         public static string DefaultPath
@@ -73,6 +80,13 @@ namespace DriftClock
                 s.BurnInLevel = Math.Max(BurnIn.Off, Math.Min(BurnIn.High, n));
             s.ManualNightStart = Time(kv, "ManualNightStart", s.ManualNightStart);
             s.ManualNightEnd = Time(kv, "ManualNightEnd", s.ManualNightEnd);
+            if (kv.TryGetValue("ClockFontFamily", out v) && !string.IsNullOrWhiteSpace(v))
+                s.ClockFontFamily = v;
+            s.UseBlurBackground = Bool(kv, "UseBlurBackground", s.UseBlurBackground);
+            if (kv.TryGetValue("BlurStrengthPercent", out v) && int.TryParse(v, NumberStyles.Integer, Inv, out n))
+                s.BlurStrengthPercent = Math.Max(1, Math.Min(100, n));
+            if (kv.TryGetValue("BlurDarkenPercent", out v) && int.TryParse(v, NumberStyles.Integer, Inv, out n))
+                s.BlurDarkenPercent = Math.Max(0, Math.Min(100, n));
             if (kv.TryGetValue("ICalUrlProtected", out v) && !string.IsNullOrEmpty(v))
             {
                 try
@@ -103,6 +117,11 @@ namespace DriftClock
             sb.AppendLine("BurnInLevel=" + Math.Max(BurnIn.Off, Math.Min(BurnIn.High, BurnInLevel)).ToString(Inv));
             sb.AppendLine("ManualNightStart=" + ManualNightStart.ToString(@"hh\:mm", Inv));
             sb.AppendLine("ManualNightEnd=" + ManualNightEnd.ToString(@"hh\:mm", Inv));
+            if (!string.IsNullOrWhiteSpace(ClockFontFamily))
+                sb.AppendLine("ClockFontFamily=" + ClockFontFamily.Replace("\r", " ").Replace("\n", " "));
+            sb.AppendLine("UseBlurBackground=" + UseBlurBackground);
+            sb.AppendLine("BlurStrengthPercent=" + Math.Max(1, Math.Min(100, BlurStrengthPercent)).ToString(Inv));
+            sb.AppendLine("BlurDarkenPercent=" + Math.Max(0, Math.Min(100, BlurDarkenPercent)).ToString(Inv));
             if (!string.IsNullOrWhiteSpace(ICalUrl))
             {
                 byte[] enc = ProtectedData.Protect(Encoding.UTF8.GetBytes(ICalUrl.Trim()), null, DataProtectionScope.CurrentUser);

@@ -19,16 +19,20 @@ namespace DriftClock
         private const int ExtraGray = 112;      // ~#707070
         private const int HighlightGray = 48;   // ~#303030
 
-        private static readonly string ClockFamily = PickFamily("Segoe UI Variable Display Light", "Segoe UI Light", "Segoe UI");
-        private const string TextFamily = "Segoe UI";
+        private static FontFamily _clockFamily;
+        private static FontFamily _textFamily = new FontFamily("Segoe UI");
         private const string SymbolFamily = "Segoe UI Symbol";
 
+        private readonly string _requestedFamily;
         private readonly Dictionary<string, Font> _fonts = new Dictionary<string, Font>();
         private readonly StringFormat _fmt = new StringFormat(StringFormat.GenericTypographic);
         private readonly StringFormat _center = new StringFormat(StringFormat.GenericTypographic);
 
-        public ClockRenderer()
+        public ClockRenderer(Settings settings = null)
         {
+            _requestedFamily = settings != null ? settings.ClockFontFamily : null;
+            FontFamily resolved = FontLoader.Resolve(_requestedFamily);
+            _clockFamily = resolved;
             _fmt.FormatFlags |= StringFormatFlags.NoWrap;
             _center.FormatFlags |= StringFormatFlags.NoWrap;
             _center.Alignment = StringAlignment.Center;
@@ -136,6 +140,140 @@ namespace DriftClock
             DrawClock(g, now, s, layout, left, top, Gray(ClockGray, clockF), Gray(DateGray, clockF), Gray(ExtraGray, clockF));
         }
 
+        /// <summary>
+        /// Same layout as <see cref="Draw"/> but the big time digits flip from <paramref name="oldNow"/> to
+        /// <paramref name="now"/> using a "top half folds down, bottom half folds up" effect.
+        /// <param name="progress">0 = old time fully visible, 1 = new time fully visible.</param>
+        public void DrawFlip(Graphics g, Rectangle b, DateTime now, DateTime oldNow,
+                             ScreenState st, Settings s, DriftSample drift, float progress)
+        {
+            if (st == null) st = new ScreenState();
+            CultureInfo culture = CultureInfo.CurrentCulture;
+            float f = st.IsNight ? Math.Max(10, Math.Min(100, s.NightBrightnessPercent)) / 100f : 1f;
+            float cap = Math.Max(20, Math.Min(100, s.MaxBrightnessPercent)) / 100f;
+            float clockF = f * cap;
+
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+
+            float margin = Math.Max(b.Width, b.Height) * 0.02f;
+            float ep = Math.Max(6f, b.Height * 0.024f);
+
+            float reach = BurnIn.RangeFactor(s.BurnInLevel);
+            ClockLayout layout = MeasureClock(g, b, now, s, culture, margin);
+            float roomX = Math.Max(0f, b.Width - 2 * margin - layout.BlockWidth) * reach;
+            float roomY = Math.Max(0f, b.Height - 2 * margin - layout.BlockHeight) * reach;
+            float freeX = Math.Max(0f, b.Width - 2 * margin - layout.BlockWidth);
+            float freeY = Math.Max(0f, b.Height - 2 * margin - layout.BlockHeight);
+            float left = margin + (freeX - roomX) / 2f + roomX * Unit(drift.Clock.X);
+            float top = margin + (freeY - roomY) / 2f + roomY * Unit(drift.Clock.Y);
+
+            var clockRect = new RectangleF(left, top, layout.BlockWidth, layout.BlockHeight);
+
+            // Draw extras and date exactly like the static version — they don't flip.
+            float bandX = b.Width * 0.06f, bandY = b.Height * 0.08f;
+            if (s.ShowWeather && st.Weather != null)
+            {
+                float x = margin + bandX * Unit(drift.TopLeft.X);
+                float y = margin + bandY * Unit(drift.TopLeft.Y);
+                float k = Fade(WeatherBounds(g, x, y, ep, st.Weather, s), clockRect);
+                DrawWeather(g, x, y, ep, st.Weather, s, Gray(ExtraGray, f * k));
+            }
+            if (s.ShowBattery && st.BatteryPercent.HasValue)
+            {
+                float right = b.Right - margin - bandX * Unit(drift.TopRight.X);
+                float y = margin + bandY * Unit(drift.TopRight.Y);
+                float k = Fade(BatteryBounds(g, right, y, ep, st), clockRect);
+                DrawBattery(g, right, y, ep, st, Gray(ExtraGray, f * k));
+            }
+            if (st.Events != null && st.Events.Count > 0)
+            {
+                float x = margin + bandX * Unit(drift.BottomLeft.X);
+                float bottom = b.Bottom - margin - bandY * Unit(drift.BottomLeft.Y);
+                float k = Fade(EventsBounds(g, x, bottom, ep, st.Events), clockRect);
+                DrawEvents(g, x, bottom, ep, st.Events, Gray(ExtraGray, f * k));
+            }
+            if (s.ShowMonthGrid)
+            {
+                float right = b.Right - margin - bandX * Unit(drift.BottomRight.X);
+                float bottom = b.Bottom - margin - bandY * Unit(drift.BottomRight.Y);
+                float k = Fade(MonthBounds(g, right, bottom, ep, now, culture), clockRect);
+                DrawMonth(g, right, bottom, ep, now, culture, f, Gray(ExtraGray, f * k), k);
+            }
+            // Date under the clock stays static during the flip.
+            DrawFlipDate(g, now, layout, left, top, Gray(DateGray, clockF));
+
+            // Now the flip itself. Split the time string into a top-half panel and a bottom-half panel.
+            // Each half transitions from old time to new time by scaling vertically around the middle line.
+            FlipTime(g, now, oldNow, s, layout, left, top, Gray(ClockGray, clockF), progress);
+        }
+
+        /// <summary>Draws the date line under the clock (static, not part of the flip).</summary>
+        private void DrawFlipDate(Graphics g, DateTime now, ClockLayout l, float left, float top, Color dateColor)
+        {
+            using (var db = new SolidBrush(dateColor))
+            {
+                g.DrawString(now.ToString("dddd, d MMMM", CultureInfo.CurrentCulture), l.DateFont, db,
+                             left + (l.BlockWidth - l.DateSize.Width) / 2f, top + l.TimeSize.Height + l.Gap, _fmt);
+            }
+        }
+
+        /// <summary>
+        /// Renders the time digits with a vertical split panel flip. The top half of the time area folds down
+        /// (showing old → new) and the bottom half folds up (showing old → new), meeting at the midline.
+        /// </summary>
+        private void FlipTime(Graphics g, DateTime now, DateTime oldNow, Settings s, ClockLayout l,
+                              float left, float top, Color color, float progress)
+        {
+            string newTime = now.ToString(s.Use12Hour ? "h\\:mm" : "HH\\:mm", CultureInfo.InvariantCulture);
+            string oldTime = oldNow.ToString(s.Use12Hour ? "h\\:mm" : "HH\\:mm", CultureInfo.InvariantCulture);
+            Font big = l.Big;
+
+            float timeTop = top;
+            float timeMid = top + l.TimeSize.Height / 2f;
+            float timeBottom = top + l.TimeSize.Height;
+            float timeRight = left + l.TimeSize.Width;
+            float sufX = left + l.TimeSize.Width + (l.Suffix == null ? 0 : l.SufPx * 0.4f);
+
+            // Helper: draw a time string confined to a clip rect, with an optional vertical scale + translate
+            // so the content emerges from its resting edge.
+            Action<string, RectangleF, float, float, RectangleF> drawInClip = (text, clipRect, scale, fromEdge, sourceRect) =>
+            {
+                if (scale <= 0.001f) return;
+                int oldClip = g.GetClip().GetBounds().IsEmpty ? 0 : 1;
+                var oldState = g.Save();
+                g.SetClip(clipRect, CombineMode.Intersect);
+                // scale around the middle horizontal line of the full time area
+                g.TranslateTransform(0, timeMid);
+                g.ScaleTransform(1f, scale);
+                g.TranslateTransform(0, -timeMid + fromEdge * (1f - scale));
+                // Now compensate so the baseline sits at the right Y after scaling
+                float yOffset = (timeMid - fromEdge) * (1f - scale);
+                g.DrawString(text, big, new SolidBrush(color), left, timeTop + yOffset, _fmt);
+                if (l.Suffix != null)
+                {
+                    Font sf = GetFont(_textFamily, l.SufPx);
+                    float sy = timeTop + l.TimeSize.Height * 0.62f;
+                    g.DrawString(l.Suffix, sf, new SolidBrush(color), sufX, sy + yOffset, _fmt);
+                }
+                g.Restore(oldState);
+            };
+
+            // Top half panel: old time collapses down, new time emerges from the split line upward.
+            var topClip = new RectangleF(left, timeTop, timeRight - left, timeMid - timeTop);
+            float topScaleOld = Math.Max(0f, 1f - progress * 2f);          // 1 → 0
+            float topScaleNew = Math.Max(0f, (progress - 0.5f) * 2f);        // 0 → 1
+            drawInClip(oldTime, topClip, topScaleOld, timeMid, topClip);
+            drawInClip(newTime, topClip, topScaleNew, timeMid, topClip);
+
+            // Bottom half panel: old time collapses up, new time emerges from the split line downward.
+            var botClip = new RectangleF(left, timeMid, timeRight - left, timeBottom - timeMid);
+            float botScaleOld = Math.Max(0f, 1f - progress * 2f);          // 1 → 0
+            float botScaleNew = Math.Max(0f, (progress - 0.5f) * 2f);        // 0 → 1
+            drawInClip(oldTime, botClip, botScaleOld, timeMid, botClip);
+            drawInClip(newTime, botClip, botScaleNew, timeMid, botClip);
+        }
+
         /// <summary>1 while the corner block is clear of the clock, 0 when the clock runs over it.</summary>
         private static float Fade(RectangleF extra, RectangleF clock)
         {
@@ -182,26 +320,26 @@ namespace DriftClock
             // Leave room on both sides so the clock can be parked against either edge without being cut off.
             float maxWidth = b.Width - 2 * margin;
             float px = b.Height * 0.34f;
-            l.Big = GetFont(ClockFamily, px);
+            l.Big = GetFont(_clockFamily, px);
             l.TimeSize = Measure(g, time, l.Big);
             l.SufPx = px * 0.16f;
-            l.SufW = l.Suffix == null ? 0 : Measure(g, l.Suffix, GetFont(TextFamily, l.SufPx)).Width + l.SufPx * 0.4f;
+            l.SufW = l.Suffix == null ? 0 : Measure(g, l.Suffix, GetFont(_textFamily, l.SufPx)).Width + l.SufPx * 0.4f;
             while (l.TimeSize.Width + l.SufW > maxWidth && px > 8)
             {
                 px *= 0.92f;
-                l.Big = GetFont(ClockFamily, px);
+                l.Big = GetFont(_clockFamily, px);
                 l.TimeSize = Measure(g, time, l.Big);
                 l.SufPx = px * 0.16f;
-                l.SufW = l.Suffix == null ? 0 : Measure(g, l.Suffix, GetFont(TextFamily, l.SufPx)).Width + l.SufPx * 0.4f;
+                l.SufW = l.Suffix == null ? 0 : Measure(g, l.Suffix, GetFont(_textFamily, l.SufPx)).Width + l.SufPx * 0.4f;
             }
 
             float datePx = Math.Max(b.Height * 0.04f, 10f);
-            l.DateFont = GetFont(TextFamily, datePx);
+            l.DateFont = GetFont(_textFamily, datePx);
             l.DateSize = Measure(g, now.ToString("dddd, d MMMM", culture), l.DateFont);
             while (l.DateSize.Width > maxWidth && datePx > 8)
             {
                 datePx *= 0.92f;
-                l.DateFont = GetFont(TextFamily, datePx);
+                l.DateFont = GetFont(_textFamily, datePx);
                 l.DateSize = Measure(g, now.ToString("dddd, d MMMM", culture), l.DateFont);
             }
 
@@ -227,7 +365,7 @@ namespace DriftClock
                                  l.Big, cb, left, top, _fmt);
                     if (l.Suffix != null)
                     {
-                        Font sf = GetFont(TextFamily, l.SufPx);
+                        Font sf = GetFont(_textFamily, l.SufPx);
                         float sy = top + l.TimeSize.Height * 0.62f;
                         g.DrawString(l.Suffix, sf, sb, left + l.TimeSize.Width + l.SufPx * 0.4f, sy, _fmt);
                     }
@@ -243,7 +381,7 @@ namespace DriftClock
         /// <summary>Rectangle the weather line occupies, used to fade it when the clock comes close.</summary>
         private RectangleF WeatherBounds(Graphics g, float x, float y, float ep, WeatherInfo w, Settings s)
         {
-            Font text = GetFont(TextFamily, ep);
+            Font text = GetFont(_textFamily, ep);
             Font sym = GetFont(SymbolFamily, ep * 1.25f);
             string body = WeatherBody(w, s);
             float gw = Measure(g, Weather.GlyphFor(w.WeatherCode), sym).Width + ep * 0.5f;
@@ -261,7 +399,7 @@ namespace DriftClock
 
         private void DrawWeather(Graphics g, float x, float y, float ep, WeatherInfo w, Settings s, Color c)
         {
-            Font text = GetFont(TextFamily, ep);
+            Font text = GetFont(_textFamily, ep);
             Font sym = GetFont(SymbolFamily, ep * 1.25f);
             string glyph = Weather.GlyphFor(w.WeatherCode);
             string body = WeatherBody(w, s);
@@ -277,7 +415,7 @@ namespace DriftClock
         /// <summary>Rectangle the battery readout occupies.</summary>
         private RectangleF BatteryBounds(Graphics g, float right, float y, float ep, ScreenState st)
         {
-            Font text = GetFont(TextFamily, ep);
+            Font text = GetFont(_textFamily, ep);
             Font sym = GetFont(SymbolFamily, ep * 1.1f);
             float tw = Measure(g, st.BatteryPercent.Value.ToString(CultureInfo.InvariantCulture) + "%", text).Width;
             float bw = st.Charging ? Measure(g, "⚡", sym).Width + ep * 0.2f : 0f;
@@ -287,7 +425,7 @@ namespace DriftClock
         /// <summary>Right-aligned at <paramref name="right"/>.</summary>
         private void DrawBattery(Graphics g, float right, float y, float ep, ScreenState st, Color c)
         {
-            Font text = GetFont(TextFamily, ep);
+            Font text = GetFont(_textFamily, ep);
             Font sym = GetFont(SymbolFamily, ep * 1.1f);
             string body = st.BatteryPercent.Value.ToString(CultureInfo.InvariantCulture) + "%";
             float tw = Measure(g, body, text).Width;
@@ -304,7 +442,7 @@ namespace DriftClock
         /// <summary>Rectangle the event list occupies.</summary>
         private RectangleF EventsBounds(Graphics g, float x, float bottom, float ep, List<EventLine> events)
         {
-            Font text = GetFont(TextFamily, ep);
+            Font text = GetFont(_textFamily, ep);
             float lineH = ep * 1.5f;
             float w = 0f;
             foreach (EventLine e in events) w = Math.Max(w, Measure(g, e.Text, text).Width);
@@ -314,7 +452,7 @@ namespace DriftClock
         /// <summary>Anchored at the bottom-left of the block.</summary>
         private void DrawEvents(Graphics g, float x, float bottom, float ep, List<EventLine> events, Color c)
         {
-            Font text = GetFont(TextFamily, ep);
+            Font text = GetFont(_textFamily, ep);
             float lineH = ep * 1.5f;
             float y = bottom - events.Count * lineH;
             using (var br = new SolidBrush(c))
@@ -340,7 +478,7 @@ namespace DriftClock
         {
             var m = new MonthLayout();
             float gp = ep * 0.9f;
-            m.Font = GetFont(TextFamily, gp);
+            m.Font = GetFont(_textFamily, gp);
             m.CellW = gp * 2.2f;
             m.LineH = gp * 1.55f;
 
@@ -415,7 +553,12 @@ namespace DriftClock
 
         private Font GetFont(string family, float px)
         {
-            string key = family + "|" + Math.Round(px, 1).ToString(CultureInfo.InvariantCulture);
+            return GetFont(new FontFamily(family), px);
+        }
+
+        private Font GetFont(FontFamily family, float px)
+        {
+            string key = family.Name + "|" + Math.Round(px, 1).ToString(CultureInfo.InvariantCulture);
             Font font;
             if (!_fonts.TryGetValue(key, out font))
                 _fonts[key] = font = new Font(family, Math.Max(1f, px), FontStyle.Regular, GraphicsUnit.Pixel);
@@ -434,19 +577,6 @@ namespace DriftClock
                 path.CloseFigure();
                 g.FillPath(brush, path);
             }
-        }
-
-        private static string PickFamily(params string[] candidates)
-        {
-            try
-            {
-                using (var fc = new InstalledFontCollection())
-                    foreach (string want in candidates)
-                        foreach (FontFamily ff in fc.Families)
-                            if (string.Equals(ff.Name, want, StringComparison.OrdinalIgnoreCase)) return ff.Name;
-            }
-            catch { }
-            return candidates[candidates.Length - 1];
         }
     }
 }

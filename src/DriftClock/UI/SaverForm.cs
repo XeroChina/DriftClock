@@ -12,6 +12,11 @@ namespace DriftClock
     {
         private static readonly DateTime Epoch = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
+        /// <summary>Captured + blurred desktop, shared by all primary screens in multi-monitor setups.</summary>
+        private static Bitmap _blurredDesktop;
+        private static int _blurRefCount;
+        private static readonly object _blurLock = new object();
+
         private readonly Screen _screen;
         private readonly bool _primary;
         private readonly DataService _data;
@@ -24,14 +29,20 @@ namespace DriftClock
         private DriftSample _drift;
         private string _key;
 
+        // Flip animation state: active for ~500ms around a minute rollover.
+        private const int FlipDurationMs = 500;
+        private const int FlipTickMs = 33;  // ~30 fps during the flip
+        private bool _flipActive;
+        private DateTime _flipStart;
+        private DateTime _flipFromTime;
+        private int _lastMinuteSeen = -1;
+
         public SaverForm(Screen screen, bool primary, DataService data, Settings settings)
         {
             _screen = screen;
             _primary = primary;
             _data = data;
             _settings = settings;
-            // How fast the picture walks along its path. The travel distance itself is decided by the renderer,
-            // which knows how much free space the clock leaves on the screen; "Off" keeps everything completely still.
             _driftSpeed = BurnIn.SpeedFactor(settings.BurnInLevel);
 
             AutoScaleMode = AutoScaleMode.None;
@@ -48,12 +59,26 @@ namespace DriftClock
         {
             base.OnLoad(e);
             Bounds = _screen.Bounds;
+
+            // Every form's Load runs — but only the primary one (which actually renders content) needs the
+            // blurred background, and we only want to capture once regardless of how many screens we have.
+            if (_settings.UseBlurBackground)
+            {
+                lock (_blurLock)
+                {
+                    _blurRefCount++;
+                    if (_blurredDesktop == null)
+                    {
+                        int strength = Math.Max(1, Math.Min(30, _settings.BlurStrengthPercent / 3 + 3));
+                        _blurredDesktop = BlurService.CaptureAndBlur(strength, downsample: 4);
+                    }
+                }
+            }
+
             if (!_primary) return;
 
-            _renderer = new ClockRenderer();
+            _renderer = new ClockRenderer(_settings);
             Tick();
-            // The clock drifts several pixels per second, so it has to be repainted a few times per second;
-            // a one-second tick would make the motion look like a series of jumps.
             _timer = new Timer { Interval = 250 };
             _timer.Tick += (s, a) => Tick();
             _timer.Start();
@@ -69,25 +94,108 @@ namespace DriftClock
         private void Tick()
         {
             DateTime now = DateTime.Now;
-            // Quantised to the repaint interval so the picture moves in small steps instead of teleporting.
             double minutes = Math.Floor((now.ToUniversalTime() - Epoch).TotalMilliseconds / 250.0) * 250.0 / 60000.0;
             DriftSample drift = DriftPath.Sample(minutes, _driftSpeed);
             ScreenState state = _data.Current;
 
-            string key = _renderer.RenderKey(now, state, drift);
+            int curMinute = now.Hour * 60 + now.Minute;
+            if (_lastMinuteSeen >= 0 && curMinute != _lastMinuteSeen && !_flipActive)
+            {
+                _flipActive = true;
+                _flipStart = now;
+                _flipFromTime = _now;
+                _timer.Interval = FlipTickMs;
+            }
+            _lastMinuteSeen = curMinute;
+
             _now = now;
             _state = state;
             _drift = drift;
-            if (key == _key) return;
-            _key = key;
-            Invalidate();
+
+            if (_flipActive)
+            {
+                float progress = (float)(now - _flipStart).TotalMilliseconds / FlipDurationMs;
+                if (progress >= 1f)
+                {
+                    _flipActive = false;
+                    _timer.Interval = 250;
+                }
+                Invalidate();
+            }
+            else
+            {
+                string key = _renderer.RenderKey(now, state, drift);
+                // When a blurred desktop is active, the drift image offsets — invalidate whenever drift moves.
+                if (_blurredDesktop != null) key += "|BD:" + Math.Round(drift.Clock.X, 3) + "," + Math.Round(drift.Clock.Y, 3);
+                if (key == _key) return;
+                _key = key;
+                Invalidate();
+            }
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             e.Graphics.Clear(Color.Black);
-            if (_renderer != null)
+            if (_renderer == null) return;
+
+            // Optional blurred desktop background — drawn first, under everything, and offset by the same
+            // drift vector as the clock so the whole picture (including background pixels) moves across the panel.
+            if (_blurredDesktop != null)
+            {
+                DrawBlurredBackground(e.Graphics);
+            }
+
+            if (_flipActive)
+            {
+                float progress = Math.Max(0f, Math.Min(1f, (float)(_now - _flipStart).TotalMilliseconds / FlipDurationMs));
+                _renderer.DrawFlip(e.Graphics, ClientRectangle, _now, _flipFromTime,
+                                   _state, _settings, _drift, progress);
+            }
+            else
+            {
                 _renderer.Draw(e.Graphics, ClientRectangle, _now, _state, _settings, _drift);
+            }
+        }
+
+        /// <summary>
+        /// Draws the captured blurred desktop, offset by the current clock drift, overlaid with a black
+        /// mask whose darkness is controlled by <see cref="Settings.BlurDarkenPercent"/>.
+        /// </summary>
+        private void DrawBlurredBackground(Graphics g)
+        {
+            Bitmap bm = _blurredDesktop;
+            if (bm == null || bm.Width <= 0) return;
+
+            // Offset proportional to drift, scaled up from the normalized [-1, 1] range. A drift amplitude of
+            // ~half the screen width keeps the background visibly moving without scrolling past the edges.
+            float ampX = ClientSize.Width * 0.3f;
+            float ampY = ClientSize.Height * 0.3f;
+            float offsetX = (float)_drift.Clock.X * ampX;
+            float offsetY = (float)_drift.Clock.Y * ampY;
+
+            // The captured image covers the whole virtual screen — pick out just the portion for *this*
+            // form's bounds, shifted by the drift offset.
+            Rectangle virtualBounds = SystemInformation.VirtualScreen;
+            Rectangle target = new Rectangle(_screen.Bounds.X + (int)offsetX, _screen.Bounds.Y + (int)offsetY,
+                                             _screen.Bounds.Width, _screen.Bounds.Height);
+            Rectangle source = Rectangle.Intersect(target, virtualBounds);
+            if (source.IsEmpty) return;
+
+            var destRect = new Rectangle(
+                ClientRectangle.X + (source.X - target.X),
+                ClientRectangle.Y + (source.Y - target.Y),
+                source.Width, source.Height);
+
+            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
+            g.DrawImage(bm, destRect, source, GraphicsUnit.Pixel);
+
+            // Darken overlay so the time digits stay readable — 0% = original desktop, 100% = pure black.
+            int darken = Math.Max(0, Math.Min(100, _settings.BlurDarkenPercent));
+            if (darken > 0)
+            {
+                using (var brush = new SolidBrush(Color.FromArgb(darken * 255 / 100, Color.Black)))
+                    g.FillRectangle(brush, ClientRectangle);
+            }
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)
@@ -99,6 +207,16 @@ namespace DriftClock
         {
             if (disposing)
             {
+                // Release the static blurred bitmap once no SaverForm instance still needs it.
+                lock (_blurLock)
+                {
+                    if (_blurredDesktop != null && --_blurRefCount <= 0)
+                    {
+                        _blurredDesktop.Dispose();
+                        _blurredDesktop = null;
+                        _blurRefCount = 0;
+                    }
+                }
                 if (_timer != null) _timer.Dispose();
                 if (_renderer != null) _renderer.Dispose();
             }

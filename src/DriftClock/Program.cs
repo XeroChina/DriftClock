@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -12,6 +13,7 @@ namespace DriftClock
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            RegisterCrashHandlers();
 
             ScreensaverArgs a = ScreensaverArgs.Parse(args);
             switch (a.Mode)
@@ -22,12 +24,24 @@ namespace DriftClock
             }
         }
 
+        /// <summary>
+        /// Three hooks covering every possible place an uncaught exception can surface in a WinForms process.
+        /// All of them append to crash.log so a silent failure (screensaver, minimized preview) can still be diagnosed.
+        /// </summary>
+        private static void RegisterCrashHandlers()
+        {
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            Application.ThreadException += (s, e) => { LogCrash("ThreadException", e.Exception); };
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => { LogCrash("AppDomain", e.ExceptionObject as Exception); };
+            TaskScheduler.UnobservedTaskException += (s, e) =>
+            {
+                LogCrash("TaskScheduler", e.Exception);
+                e.SetObserved(); // keep the process alive if possible
+            };
+        }
+
         private static void RunSaver()
         {
-            // A screensaver must never show error dialogs: on any failure just leave.
-            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-            Application.ThreadException += (s, e) => { LogError(e.Exception); Environment.Exit(0); };
-            AppDomain.CurrentDomain.UnhandledException += (s, e) => { LogError(e.ExceptionObject as Exception); Environment.Exit(0); };
 
             Settings settings = Settings.Load(Settings.DefaultPath);
             using (var data = new DataService(settings))
@@ -62,26 +76,23 @@ namespace DriftClock
             }
         }
 
-        /// <summary>Best-effort error log so a silent saver can still be diagnosed.</summary>
-        private static void LogError(Exception ex)
+        /// <summary>Best-effort crash log so a silent saver can still be diagnosed.</summary>
+        private static void LogCrash(string source, Exception ex)
         {
             try
             {
                 string dir = System.IO.Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DriftClock");
                 System.IO.Directory.CreateDirectory(dir);
-                System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "error.log"),
-                    DateTime.Now.ToString("s") + " " + ex + Environment.NewLine);
+                System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "crash.log"),
+                    "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "] " + source + Environment.NewLine
+                  + ex + Environment.NewLine + Environment.NewLine);
             }
             catch { }
         }
 
         private static void RunPreview(IntPtr parent)
         {
-            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-            Application.ThreadException += (s, e) => { LogError(e.Exception); Environment.Exit(0); };
-            AppDomain.CurrentDomain.UnhandledException += (s, e) => { LogError(e.ExceptionObject as Exception); Environment.Exit(0); };
-
             Settings settings = Settings.Load(Settings.DefaultPath);
             using (var data = new DataService(settings)) // cache only: Start() is not called, so no network
             using (var preview = new PreviewWindow(parent, data, settings))
