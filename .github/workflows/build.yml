@@ -18,19 +18,36 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
+      - name: Diagnose environment
+        shell: pwsh
+        run: |
+          dotnet --info
+          Write-Output "---"
+          Get-ChildItem -Recurse -Depth 3 | Select-Object FullName
+        continue-on-error: true
+
       - name: Build
         shell: pwsh
         run: |
           Set-Location src/DriftClock
-          dotnet build -c Release
+          dotnet build -c Release 2>&1 | Tee-Object -FilePath "$env:GITHUB_WORKSPACE\build.log"
+          exit $LASTEXITCODE
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
 
       - name: Collect outputs
+        if: success()
         shell: pwsh
         run: |
           $root = "src\DriftClock\bin\Release"
           $output = "dist"
           New-Item -ItemType Directory -Force -Path $output | Out-Null
-          # Find deepest DriftClock.exe / .scr
           $exe = Get-ChildItem -Path $root -Recurse -Filter DriftClock.exe | Sort-Object { $_.FullName.Length } -Descending | Select-Object -First 1
           $scr = Get-ChildItem -Path $root -Recurse -Filter DriftClock.scr | Sort-Object { $_.FullName.Length } -Descending | Select-Object -First 1
           if ($scr) { Copy-Item $scr.FullName -Destination (Join-Path $output "DriftClock.scr") -Force }
@@ -38,7 +55,8 @@ jobs:
           Write-Output "Artifacts collected:"
           Get-ChildItem $output
 
-      - name: Upload artifacts
+      - name: Upload screensaver artifact
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: DriftClock
