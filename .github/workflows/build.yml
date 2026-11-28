@@ -4,11 +4,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      force:
-        description: Force rebuild even if nothing changed
-        required: false
-        default: "false"
 
 jobs:
   build:
@@ -18,14 +13,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up MSBuild
-        uses: microsoft/setup-msbuild@v2
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
 
       - name: Build
         shell: pwsh
         run: |
-          msbuild DriftClock.sln /p:Configuration=Release /p:Platform="Any CPU"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Set-Location src/DriftClock
+          dotnet build -c Release
 
       - name: Collect outputs
         shell: pwsh
@@ -33,12 +30,12 @@ jobs:
           $root = "src\DriftClock\bin\Release"
           $output = "dist"
           New-Item -ItemType Directory -Force -Path $output | Out-Null
-          # Find the deepest DriftClock.exe / DriftClock.scr under bin\Release
+          # Find deepest DriftClock.exe / .scr
           $exe = Get-ChildItem -Path $root -Recurse -Filter DriftClock.exe | Sort-Object { $_.FullName.Length } -Descending | Select-Object -First 1
           $scr = Get-ChildItem -Path $root -Recurse -Filter DriftClock.scr | Sort-Object { $_.FullName.Length } -Descending | Select-Object -First 1
           if ($scr) { Copy-Item $scr.FullName -Destination (Join-Path $output "DriftClock.scr") -Force }
           if ($exe) { Copy-Item $exe.FullName -Destination (Join-Path $output "DriftClock.exe") -Force }
-          Write-Output "Collected artifacts from root=$root"
+          Write-Output "Artifacts collected:"
           Get-ChildItem $output
 
       - name: Upload artifacts
