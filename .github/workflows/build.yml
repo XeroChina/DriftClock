@@ -18,47 +18,54 @@ jobs:
         with:
           dotnet-version: '8.0.x'
 
-      - name: Diagnose environment
-        shell: pwsh
-        run: |
-          dotnet --info
-          Write-Output "---"
-          Get-ChildItem -Recurse -Depth 3 | Select-Object FullName
-        continue-on-error: true
-
       - name: Build
+        id: build
         shell: pwsh
         run: |
           Set-Location src/DriftClock
-          dotnet build -c Release 2>&1 | Tee-Object -FilePath "$env:GITHUB_WORKSPACE\build.log"
-          exit $LASTEXITCODE
+          dotnet build -c Release 2>&1 | Tee-Object -FilePath "$env:GITHUB_WORKSPACE\build.log" | Write-Host
+          $code = $LASTEXITCODE
+          Set-Content -Path "$env:GITHUB_WORKSPACE\build.exitcode" -Value $code
+          exit $code
 
-      - name: Upload build log
+      - name: Show build log
+        if: always()
+        shell: pwsh
+        run: |
+          Write-Output "=== build.log contents ==="
+          Get-Content "$env:GITHUB_WORKSPACE\build.log" -ErrorAction SilentlyContinue
+          Write-Output "=== exitcode ==="
+          Get-Content "$env:GITHUB_WORKSPACE\build.exitcode" -ErrorAction SilentlyContinue
+
+      - name: Upload build log artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: build-log
-          path: build.log
-          if-no-files-found: ignore
+          name: build-log-${{ github.run_number }}
+          path: |
+            build.log
+            build.exitcode
+          if-no-files-found: warn
 
       - name: Collect outputs
-        if: success()
+        if: steps.build.outcome == 'success'
         shell: pwsh
         run: |
           $root = "src\DriftClock\bin\Release"
           $output = "dist"
           New-Item -ItemType Directory -Force -Path $output | Out-Null
-          $exe = Get-ChildItem -Path $root -Recurse -Filter DriftClock.exe | Sort-Object { $_.FullName.Length } -Descending | Select-Object -First 1
-          $scr = Get-ChildItem -Path $root -Recurse -Filter DriftClock.scr | Sort-Object { $_.FullName.Length } -Descending | Select-Object -First 1
+          $exe = Get-ChildItem -Path $root -Recurse -Filter DriftClock.exe | Select-Object -First 1
+          $scr = Get-ChildItem -Path $root -Recurse -Filter DriftClock.scr | Select-Object -First 1
+          Write-Output "Found exe: $($exe.FullName)"
+          Write-Output "Found scr: $($scr.FullName)"
           if ($scr) { Copy-Item $scr.FullName -Destination (Join-Path $output "DriftClock.scr") -Force }
           if ($exe) { Copy-Item $exe.FullName -Destination (Join-Path $output "DriftClock.exe") -Force }
-          Write-Output "Artifacts collected:"
           Get-ChildItem $output
 
       - name: Upload screensaver artifact
-        if: success()
+        if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: DriftClock
+          name: DriftClock-${{ github.run_number }}
           path: dist
           if-no-files-found: error
