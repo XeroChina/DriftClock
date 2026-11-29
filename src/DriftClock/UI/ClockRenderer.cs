@@ -280,14 +280,14 @@ namespace DriftClock
                 char topChar = progress < 0.5 ? oldTime[i] : newTime[i];
                 char botChar = progress < 0.5 ? oldTime[i] : newTime[i];
 
+                float dotR = Math.Max(3f, innerW * 0.12f);
+
                 // ---- Top half panel: rotates DOWN around hinge ----
-                // clip rect: innerTop .. innerHingeY
                 using (var topClip = new Region(new RectangleF(innerX, innerTop, innerW, innerHingeY - innerTop)))
                 {
                     var os = g.Save();
                     g.SetClip(topClip, CombineMode.Replace);
 
-                    // visual center Y: hingeY - (panelH/2) * cos(θ)
                     float visualCY = innerHingeY - panelHCosA;
                     Color tc = Gray(ColorToGray(color), Math.Max(0.15f, cosA));
 
@@ -296,19 +296,24 @@ namespace DriftClock
                     g.TranslateTransform(-(innerX + innerW / 2f), -visualCY);
 
                     using (var br = new SolidBrush(tc))
-                        g.DrawString(topChar.ToString(), big, br, innerX, innerTop, _fmt);
+                    {
+                        if (topChar == ':')
+                            g.FillEllipse(br, innerX + innerW / 2f - dotR,
+                                          innerTop + panelH * 0.30f - dotR,
+                                          dotR * 2, dotR * 2);
+                        else
+                            g.DrawString(topChar.ToString(), big, br, innerX, innerTop, _fmt);
+                    }
 
                     g.Restore(os);
                 }
 
                 // ---- Bottom half panel: rotates UP around hinge ----
-                // clip rect: innerHingeY .. innerTop + timeH
                 using (var botClip = new Region(new RectangleF(innerX, innerHingeY, innerW, innerTop + timeH - innerHingeY)))
                 {
                     var os = g.Save();
                     g.SetClip(botClip, CombineMode.Replace);
 
-                    // visual center Y: hingeY + (panelH/2) * cos(θ)
                     float visualCY = innerHingeY + panelHCosA;
                     Color bc = Gray(ColorToGray(color), Math.Max(0.15f, cosA));
 
@@ -317,7 +322,14 @@ namespace DriftClock
                     g.TranslateTransform(-(innerX + innerW / 2f), -visualCY);
 
                     using (var br = new SolidBrush(bc))
-                        g.DrawString(botChar.ToString(), big, br, innerX, innerTop, _fmt);
+                    {
+                        if (botChar == ':')
+                            g.FillEllipse(br, innerX + innerW / 2f - dotR,
+                                          innerTop + panelH * 1.30f - dotR,
+                                          dotR * 2, dotR * 2);
+                        else
+                            g.DrawString(botChar.ToString(), big, br, innerX, innerTop, _fmt);
+                    }
 
                     g.Restore(os);
                 }
@@ -338,28 +350,43 @@ namespace DriftClock
         }
 
         /// <summary>
-        /// Draw one Solari card: semi-transparent rounded rect background, subtle border, thick BLACK
-        /// hinge line across the middle with a soft shadow below it.
+        /// Draw one Solari card — the classic flip-clock tile:
+        ///   • Solid dark gray fill (#2A2A2C) so cards read clearly against any background
+        ///   • Darker outline
+        ///   • A visible hinge GAP down the exact middle: a dark shadow band with a slightly lighter
+        ///     line across it (this is what makes Solari cards look like two physical panels that meet)
+        ///
+        /// Visual reference: https://upload.wikimedia.org/wikipedia/commons/6/6f/Solari-Budikus_Uhr.JPG
         /// </summary>
         private static void DrawCard(Graphics g, RectangleF cardRect, float radius, float hingeY, float hingeW)
         {
-            // Lighter semi-transparent background — #3A3A3E at ~70% alpha, clearly visible but still lets
-            // the blurred desktop through. Darker colors like #121214 were invisible over the blur.
-            using (var cardBg = new SolidBrush(Color.FromArgb(180, 58, 58, 62)))
-            using (var borderPen = new Pen(Color.FromArgb(200, 100, 100, 110), Math.Max(1.5f, hingeW * 0.35f)))
-            using (var hingePen = new Pen(Color.Black, hingeW))
-            using (var hingeShadow = new Pen(Color.FromArgb(140, 6, 6, 8), Math.Max(1f, hingeW * 0.8f)))
+            // Solid fill — not transparent. Cards must punch through whatever is behind them.
+            using (var cardBg = new SolidBrush(Color.FromArgb(42, 42, 44)))   // #2A2A2C
+            using (var borderPen = new Pen(Color.FromArgb(12, 12, 14), Math.Max(1.5f, hingeW * 0.45f)))
+            using (var hingeGap = new SolidBrush(Color.FromArgb(0, 0, 0)))      // pure black gap
+            using (var hingeLine = new Pen(Color.FromArgb(55, 55, 58), Math.Max(1f, hingeW * 0.35f)))
             {
                 FillRounded(g, cardBg, cardRect, radius);
+
+                // Outline — very dark, nearly black, so each card is crisply separated from neighbors
+                // and from whatever the blurred desktop shows behind it.
                 DrawRoundedBorder(g, borderPen, cardRect, radius);
 
-                // Shadow under the hinge line — darker, slightly thicker — so the black hinge reads sharply.
-                g.DrawLine(hingeShadow,
-                    cardRect.Left + radius, hingeY + hingeW * 0.3f,
-                    cardRect.Right - radius, hingeY + hingeW * 0.3f);
-                g.DrawLine(hingePen,
-                    cardRect.Left + radius, hingeY,
-                    cardRect.Right - radius, hingeY);
+                // The "hinge" is a 3-part structure:
+                //   1. A thick black band (the physical gap between upper and lower panels)
+                //   2. A thin light line across the TOP of that band (edge of the lower panel catching light)
+                //   3. A thin dark line across the BOTTOM of that band (underside shadow of the upper panel)
+                float gapH = hingeW * 3.2f;           // total hinge band height
+                float gapTop = hingeY - gapH / 2f;
+                float gapBottom = hingeY + gapH / 2f;
+                var gapRect = new RectangleF(cardRect.Left + radius, gapTop, cardRect.Width - 2 * radius, gapH);
+                g.FillRectangle(hingeGap, gapRect);
+
+                // Light top edge — where the lower panel's top surface catches ambient light
+                g.DrawLine(hingeLine, gapRect.Left, gapTop + hingeW * 0.4f, gapRect.Right, gapTop + hingeW * 0.4f);
+                // Dark bottom edge — shadow under the upper panel
+                using (var shadowPen = new Pen(Color.FromArgb(10, 10, 12), Math.Max(1f, hingeW * 0.5f)))
+                    g.DrawLine(shadowPen, gapRect.Left, gapBottom - hingeW * 0.3f, gapRect.Right, gapBottom - hingeW * 0.3f);
             }
         }
 
@@ -530,6 +557,8 @@ namespace DriftClock
                 float innerW = cardRect.Width - (isColon[i] ? 2 * cardPadX * 0.4f : 2 * cardPadX);
                 float innerHingeY = innerTop + panelH;
                 string ch = chars[i].ToString();
+                bool isDot = chars[i] == ':';
+                float dotR = Math.Max(3f, innerW * 0.12f);
 
                 using (var br = new SolidBrush(color))
                 using (var topClip = new Region(new RectangleF(innerX, innerTop, innerW, innerHingeY - innerTop)))
@@ -537,12 +566,22 @@ namespace DriftClock
                 {
                     var os1 = g.Save();
                     g.SetClip(topClip, CombineMode.Replace);
-                    g.DrawString(ch, big, br, innerX, innerTop, _fmt);
+                    if (isDot)
+                        g.FillEllipse(br, innerX + innerW / 2f - dotR,
+                                      innerTop + panelH * 0.30f - dotR,
+                                      dotR * 2, dotR * 2);
+                    else
+                        g.DrawString(ch, big, br, innerX, innerTop, _fmt);
                     g.Restore(os1);
 
                     var os2 = g.Save();
                     g.SetClip(botClip, CombineMode.Replace);
-                    g.DrawString(ch, big, br, innerX, innerTop, _fmt);
+                    if (isDot)
+                        g.FillEllipse(br, innerX + innerW / 2f - dotR,
+                                      innerTop + panelH * 1.30f - dotR,
+                                      dotR * 2, dotR * 2);
+                    else
+                        g.DrawString(ch, big, br, innerX, innerTop, _fmt);
                     g.Restore(os2);
                 }
 
