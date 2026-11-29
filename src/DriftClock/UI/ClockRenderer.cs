@@ -219,10 +219,11 @@ namespace DriftClock
         }
 
         /// <summary>
-        /// Renders the time with a Solari-style flip: each digit sits in a rounded card with a visible
-        /// hinge line across the middle. Top half rotates down (old→new), bottom half rotates up (old→new).
-        /// Horizontal scale follows |cos(angle)| for the 3D "edge-on" look, and panel brightness dips as
-        /// it rotates away from the viewer.
+        /// Solari-style flip clock: each character (digit or colon) sits in its own rounded card with a
+        /// thick BLACK hinge line across the exact middle. Cards have gaps between them and semi-transparent
+        /// dark backgrounds so the blurred desktop bleeds through. The top panel of each card rotates down,
+        /// the bottom panel rotates up. Horizontal scale follows |cos θ| and panel brightness follows cos θ
+        /// so panels disappear into the card as they rotate edge-on.
         /// </summary>
         private void FlipTime(Graphics g, DateTime now, DateTime oldNow, Settings s, ClockLayout l,
                               float left, float top, Color color, float progress)
@@ -231,136 +232,155 @@ namespace DriftClock
             string oldTime = oldNow.ToString(s.Use12Hour ? "h\\:mm" : "HH\\:mm", CultureInfo.InvariantCulture);
             Font big = l.Big;
 
-            float timeX = left;
-            float timeY = top;
-            float timeW = l.TimeSize.Width;
             float timeH = l.TimeSize.Height;
-            float timeMid = timeY + timeH / 2f;
-            float sufX = left + timeW + (l.Suffix == null ? 0 : l.SufPx * 0.4f);
+            float cardGap = timeH * 0.14f;        // gap between adjacent cards
+            float cardPadX = timeH * 0.18f;       // horizontal padding inside each card
+            float cardPadY = timeH * 0.10f;       // vertical padding inside each card
+            float cardRadius = timeH * 0.06f;     // corner radius
+            float hingeW = Math.Max(2f, timeH * 0.025f);  // thick black hinge line
 
-            // ---- 1. Card background (rounded rect under the entire time area) + hinge line ----
-            float cardPad = timeH * 0.12f;        // inner padding
-            float cardRadius = timeH * 0.08f;     // corner radius
-            var cardRect = new RectangleF(timeX - cardPad, timeY - cardPad,
-                                           timeW + 2 * cardPad, timeH + 2 * cardPad);
+            // Pre-measure each character so we can size and position its card independently.
+            var chars = new char[newTime.Length];
+            for (int i = 0; i < chars.Length; i++) chars[i] = newTime[i];
 
-            // Dark card — matches the Solari aesthetic. Slightly lighter than pure black.
-            using (var cardBg = new SolidBrush(Color.FromArgb(26, 26, 28)))  // ~#1A1A1C
-            using (var hingePen = new Pen(Color.FromArgb(60, 60, 64), Math.Max(1f, timeH * 0.015f)))
-            using (var borderPen = new Pen(Color.FromArgb(48, 48, 52), Math.Max(1f, timeH * 0.012f)))
+            float totalCardsWidth = 0;
+            var charWidths = new float[chars.Length];
+            var isColon = new bool[chars.Length];
+            for (int i = 0; i < chars.Length; i++)
             {
-                FillRounded(g, cardBg, cardRect, cardRadius);
-                g.DrawArc(borderPen, cardRect.Left, cardRect.Top, 2 * cardRadius, 2 * cardRadius, 180, 90);
-                g.DrawArc(borderPen, cardRect.Right - 2 * cardRadius, cardRect.Top, 2 * cardRadius, 2 * cardRadius, 270, 90);
-                g.DrawArc(borderPen, cardRect.Right - 2 * cardRadius, cardRect.Bottom - 2 * cardRadius, 2 * cardRadius, 2 * cardRadius, 0, 90);
-                g.DrawArc(borderPen, cardRect.Left, cardRect.Bottom - 2 * cardRadius, 2 * cardRadius, 2 * cardRadius, 90, 90);
-                g.DrawLine(borderPen, cardRect.Left + cardRadius, cardRect.Top, cardRect.Right - cardRadius, cardRect.Top);
-                g.DrawLine(borderPen, cardRect.Left + cardRadius, cardRect.Bottom, cardRect.Right - cardRadius, cardRect.Bottom);
+                char c = chars[i];
+                isColon[i] = c == ':';
+                // Use the same font for all characters, measure the actual glyph width.
+                SizeF sz = Measure(g, c.ToString(), big);
+                charWidths[i] = sz.Width;
+                // Colons are thin — give them a narrower card so they look like spacers, not digits.
+                float charBoxW = isColon[i] ? charWidths[i] + 2 * cardPadX * 0.4f
+                                            : charWidths[i] + 2 * cardPadX;
+                totalCardsWidth += charBoxW;
+                if (i > 0) totalCardsWidth += cardGap;
+            }
 
-                // Hinge line across the middle — slightly lighter + a subtle shadow above it.
-                float hingeY = timeMid;
-                using (var shadowPen = new Pen(Color.FromArgb(18, 18, 20)))
+            // Center the whole card row around (left, top) — the original DrawString anchors at left.
+            float rowLeft = left + (l.TimeSize.Width - totalCardsWidth) / 2f;
+            float timeY = top;
+
+            // ---- Draw cards + hinge lines ----
+            double angle = progress * Math.PI;
+            float cosA = Math.Max(0f, (float)Math.Cos(angle));   // brightness factor, 1→0
+            float swingTop = (float)(Math.Sin(angle) * (timeH / 2.0));
+            float swingBot = (float)(Math.Sin(angle) * (timeH / 2.0));
+            float scaleX = (float)Math.Abs(Math.Cos(angle));
+
+            float cursorX = rowLeft;
+            for (int i = 0; i < chars.Length; i++)
+            {
+                float w = isColon[i] ? charWidths[i] + 2 * cardPadX * 0.4f
+                                     : charWidths[i] + 2 * cardPadX;
+                float h = timeH + 2 * cardPadY;
+                var cardRect = new RectangleF(cursorX, timeY - cardPadY, w, h);
+                float hingeY = cardRect.Top + h / 2f;
+
+                // ---- Card background: semi-transparent dark so the blur shows through ----
+                using (var cardBg = new SolidBrush(Color.FromArgb(128, 18, 18, 20)))  // ~50% alpha, near-black
+                using (var borderPen = new Pen(Color.FromArgb(90, 60, 60, 64), Math.Max(1f, timeH * 0.01f)))
+                using (var hingePen = new Pen(Color.Black, hingeW))
+                using (var hingeShadow = new Pen(Color.FromArgb(120, 8, 8, 10), Math.Max(1f, timeH * 0.02f)))
                 {
-                    g.DrawLine(shadowPen, cardRect.Left + cardRadius, hingeY - 1, cardRect.Right - cardRadius, hingeY - 1);
+                    FillRounded(g, cardBg, cardRect, cardRadius);
+
+                    // Subtle border — very dark gray outline so cards read against any blur content.
+                    DrawRoundedBorder(g, borderPen, cardRect, cardRadius);
+
+                    // Thick BLACK hinge line across the exact middle of the card.
+                    // Draw a faint dark shadow under it for depth, then the solid black line on top.
+                    g.DrawLine(hingeShadow,
+                        cardRect.Left + cardRadius, hingeY + hingeW * 0.4f,
+                        cardRect.Right - cardRadius, hingeY + hingeW * 0.4f);
+                    g.DrawLine(hingePen,
+                        cardRect.Left + cardRadius, hingeY,
+                        cardRect.Right - cardRadius, hingeY);
                 }
-                g.DrawLine(hingePen, cardRect.Left + cardRadius, hingeY, cardRect.Right - cardRadius, hingeY);
+
+                // ---- Flip panels for this card ----
+                float innerX = cardRect.Left + cardPadX;
+                float innerTop = cardRect.Top + cardPadY;
+                float innerW = cardRect.Width - (isColon[i] ? 2 * cardPadX * 0.4f : 2 * cardPadX);
+                float innerH = timeH;
+                float innerMid = innerTop + innerH / 2f;
+
+                string topChar = progress < 0.5 ? oldTime[i].ToString() : newTime[i].ToString();
+                string botChar = progress < 0.5 ? oldTime[i].ToString() : newTime[i].ToString();
+
+                // Top half: old → new, rotates DOWN around the hinge.
+                using (var topClip = new Region(new RectangleF(innerX, innerTop, innerW, innerMid - innerTop)))
+                {
+                    var os = g.Save();
+                    g.SetClip(topClip, CombineMode.Replace);
+
+                    float pivotY = innerMid;
+                    float visualCenterY = pivotY + swingTop / 2f;
+                    Color tc = Gray(ColorToGray(color), Math.Max(0.15f, cosA));
+
+                    g.TranslateTransform(innerX + innerW / 2f, visualCenterY);
+                    g.ScaleTransform(scaleX, 1f);
+                    g.TranslateTransform(-(innerX + innerW / 2f), -visualCenterY);
+
+                    using (var br = new SolidBrush(tc))
+                        g.DrawString(topChar, big, br, innerX, innerTop, _fmt);
+
+                    g.Restore(os);
+                }
+
+                // Bottom half: old → new, rotates UP around the hinge.
+                using (var botClip = new Region(new RectangleF(innerX, innerMid, innerW, innerTop + innerH - innerMid)))
+                {
+                    var os = g.Save();
+                    g.SetClip(botClip, CombineMode.Replace);
+
+                    float pivotY = innerMid;
+                    float visualCenterY = pivotY - swingBot / 2f;
+                    Color bc = Gray(ColorToGray(color), Math.Max(0.15f, cosA));
+
+                    g.TranslateTransform(innerX + innerW / 2f, visualCenterY);
+                    g.ScaleTransform(scaleX, 1f);
+                    g.TranslateTransform(-(innerX + innerW / 2f), -visualCenterY);
+
+                    using (var br = new SolidBrush(bc))
+                        g.DrawString(botChar, big, br, innerX, innerTop, _fmt);
+
+                    g.Restore(os);
+                }
+
+                cursorX += w + cardGap;
             }
 
-            // ---- 2. Rotation parameters ----
-            // Both panels rotate 0→π radians over the full animation. At angle θ the apparent horizontal
-            // scale is |cos θ| (full when facing viewer, zero when edge-on) and the panel's far edge
-            // swings down (top half) or up (bottom half) by (panelHeight/2)·sin θ.
-            double topAngle = progress * Math.PI;
-            double botAngle = progress * Math.PI;
-            float topScaleX = (float)Math.Abs(Math.Cos(topAngle));
-            float botScaleX = (float)Math.Abs(Math.Cos(botAngle));
-
-            // Top panel swings DOWN around its bottom edge (the hinge). After 90° the "back" face — which
-            // is painted with the new digit — becomes visible facing upward.
-            float topSwingY = (float)(Math.Sin(topAngle) * (timeH / 2.0));
-
-            // Bottom panel swings UP around its top edge (the hinge). After 90° its back face (new digit)
-            // becomes visible facing downward.
-            float botSwingY = (float)(Math.Sin(botAngle) * (timeH / 2.0));
-
-            // Brightness factor: a panel that's rotated edge-on reflects almost no light (it disappears
-            // against the dark card). cos θ clamped to [0, 1] gives us the shading.
-            float topShade = Math.Max(0f, (float)Math.Cos(topAngle));   // 1 → 0 → -1, clamped to 1 → 0
-            float botShade = Math.Max(0f, (float)Math.Cos(botAngle));
-
-            // ---- 3. Top half panel ----
-            // 0..0.5: showing OLD digit rotating down (face-on at θ=0, edge-on at θ=π/2)
-            // 0.5..1: showing NEW digit rotating back up into place (its back face now visible)
-            string topText = progress < 0.5 ? oldTime : newTime;
-            using (var clip = new Region(new RectangleF(timeX, timeY, timeW, timeMid - timeY)))
+            // ---- Suffix (AM/PM) — outside the card row, simple static text ----
+            if (l.Suffix != null)
             {
-                var oldState = g.Save();
-                g.SetClip(clip, CombineMode.Replace);
-
-                // The panel's visual center during rotation swings downward.
-                float pivotY = timeMid;
-                float visualCenterY = pivotY + topSwingY / 2f;
-
-                // Darken as the panel rotates away.
-                Color topColor = Gray(ColorToGray(color), Math.Max(0.15f, topShade));
-
-                g.TranslateTransform(timeX + timeW / 2f, visualCenterY);
-                g.ScaleTransform(topScaleX, 1f);
-                g.TranslateTransform(-(timeX + timeW / 2f), -visualCenterY);
-
-                DrawTimeText(g, big, topText, timeX, timeY, timeW, timeH, timeMid, topColor, sufX, l, _fmt);
-
-                g.Restore(oldState);
+                using (var br = new SolidBrush(color))
+                {
+                    Font sf = GetFont(_textFamily, l.SufPx);
+                    float sufY = top + timeH * 0.62f;
+                    // Anchor suffix to the right of the last card.
+                    float sufX = rowLeft + totalCardsWidth + l.SufPx * 0.4f;
+                    g.DrawString(l.Suffix, sf, br, sufX, sufY, _fmt);
+                }
             }
-
-            // ---- 4. Bottom half panel ----
-            // 0..0.5: showing OLD digit rotating up
-            // 0.5..1: showing NEW digit rotating back down into place
-            string botText = progress < 0.5 ? oldTime : newTime;
-            using (var clip = new Region(new RectangleF(timeX, timeMid, timeW, timeY + timeH - timeMid)))
-            {
-                var oldState = g.Save();
-                g.SetClip(clip, CombineMode.Replace);
-
-                float pivotY = timeMid;
-                float visualCenterY = pivotY - botSwingY / 2f;
-
-                Color botColor = Gray(ColorToGray(color), Math.Max(0.15f, botShade));
-
-                g.TranslateTransform(timeX + timeW / 2f, visualCenterY);
-                g.ScaleTransform(botScaleX, 1f);
-                g.TranslateTransform(-(timeX + timeW / 2f), -visualCenterY);
-
-                DrawTimeText(g, big, botText, timeX, timeY, timeW, timeH, timeMid, botColor, sufX, l, _fmt);
-
-                g.Restore(oldState);
-            }
-
-            // ---- 5. At the exact midpoint (progress=0.5), both panels are edge-on (scaleX=0). ----
-            // The hinge line is already drawn above; nothing more needed — it looks intentional.
         }
 
-        /// <summary>Helper: draw the time string + optional suffix at natural resting position.</summary>
-        private static void DrawTimeText(Graphics g, Font big, string text,
-                                         float timeX, float timeY, float timeW, float timeH, float timeMid,
-                                         Color color, float sufX, ClockLayout l, StringFormat fmt)
+        /// <summary>Stroke-only version of FillRounded for card borders.</summary>
+        private static void DrawRoundedBorder(Graphics g, Pen pen, RectangleF r, float radius)
         {
-            using (var br = new SolidBrush(color))
+            float d = radius * 2;
+            using (var path = new GraphicsPath())
             {
-                g.DrawString(text, big, br, timeX, timeY, fmt);
-                if (l.Suffix != null)
-                {
-                    Font sf = big;   // suffix uses the same font as the main time in card mode
-                    float sy = timeY + timeH * 0.62f;
-                    g.DrawString(l.Suffix, sf, br, sufX, sy, fmt);
-                }
+                path.AddArc(r.Left, r.Top, d, d, 180, 90);
+                path.AddArc(r.Right - d, r.Top, d, d, 270, 90);
+                path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+                path.AddArc(r.Left, r.Bottom - d, d, d, 90, 90);
+                path.CloseFigure();
+                g.DrawPath(pen, path);
             }
-        }
-
-        /// <summary>Luminance helper for darkening flip panels: extract gray intensity from a Color.</summary>
-        private static int ColorToGray(Color c)
-        {
-            return (int)(0.299 * c.R + 0.587 * c.G + 0.114 * c.B);
         }
 
         /// <summary>1 while the corner block is clear of the clock, 0 when the clock runs over it.</summary>
@@ -441,27 +461,112 @@ namespace DriftClock
         private void DrawClock(Graphics g, DateTime now, Settings s, ClockLayout l, float left, float top,
                                Color clockColor, Color dateColor, Color dimColor)
         {
-            using (var cb = new SolidBrush(clockColor))
             using (var db = new SolidBrush(dateColor))
             using (var sb = new SolidBrush(dimColor))
             {
-                // Huge glyphs look cleaner without GridFit snapping their stems to whole pixels.
                 TextRenderingHint hint = g.TextRenderingHint;
                 if (l.TimeSize.Height >= 96f) g.TextRenderingHint = TextRenderingHint.AntiAlias;
                 try
                 {
-                    g.DrawString(now.ToString(s.Use12Hour ? "h\\:mm" : "HH\\:mm", CultureInfo.InvariantCulture),
-                                 l.Big, cb, left, top, _fmt);
+                    // Per-digit Solari cards — always visible (both static and flipping modes).
+                    string time = now.ToString(s.Use12Hour ? "h\\:mm" : "HH\\:mm", CultureInfo.InvariantCulture);
+                    DrawStaticCards(g, time, l, left, top, clockColor);
+
+                    // Suffix (AM/PM) and date stay outside the card row.
                     if (l.Suffix != null)
                     {
                         Font sf = GetFont(_textFamily, l.SufPx);
                         float sy = top + l.TimeSize.Height * 0.62f;
-                        g.DrawString(l.Suffix, sf, sb, left + l.TimeSize.Width + l.SufPx * 0.4f, sy, _fmt);
+                        float sufX = left + l.TimeSize.Width + l.SufPx * 0.4f;
+                        g.DrawString(l.Suffix, sf, sb, sufX, sy, _fmt);
                     }
                     g.DrawString(now.ToString("dddd, d MMMM", CultureInfo.CurrentCulture), l.DateFont, db,
                                  left + (l.BlockWidth - l.DateSize.Width) / 2f, top + l.TimeSize.Height + l.Gap, _fmt);
                 }
                 finally { g.TextRenderingHint = hint; }
+            }
+        }
+
+        /// <summary>Draw the static (non-flipping) time row as per-digit Solari cards.</summary>
+        private void DrawStaticCards(Graphics g, string time, ClockLayout l, float left, float top, Color color)
+        {
+            Font big = l.Big;
+            float timeH = l.TimeSize.Height;
+            float cardGap = timeH * 0.14f;
+            float cardPadX = timeH * 0.18f;
+            float cardPadY = timeH * 0.10f;
+            float cardRadius = timeH * 0.06f;
+            float hingeW = Math.Max(2f, timeH * 0.025f);
+
+            // ---- Measure each character ----
+            var chars = new char[time.Length];
+            for (int i = 0; i < chars.Length; i++) chars[i] = time[i];
+            float totalCardsWidth = 0;
+            var charWidths = new float[chars.Length];
+            var isColon = new bool[chars.Length];
+            for (int i = 0; i < chars.Length; i++)
+            {
+                isColon[i] = chars[i] == ':';
+                charWidths[i] = Measure(g, chars[i].ToString(), big).Width;
+                float w = isColon[i] ? charWidths[i] + 2 * cardPadX * 0.4f
+                                     : charWidths[i] + 2 * cardPadX;
+                totalCardsWidth += w;
+                if (i > 0) totalCardsWidth += cardGap;
+            }
+
+            float rowLeft = left + (l.TimeSize.Width - totalCardsWidth) / 2f;
+            float timeY = top;
+            float cursorX = rowLeft;
+
+            for (int i = 0; i < chars.Length; i++)
+            {
+                float w = isColon[i] ? charWidths[i] + 2 * cardPadX * 0.4f
+                                     : charWidths[i] + 2 * cardPadX;
+                float h = timeH + 2 * cardPadY;
+                var cardRect = new RectangleF(cursorX, timeY - cardPadY, w, h);
+                float hingeY = cardRect.Top + h / 2f;
+
+                using (var cardBg = new SolidBrush(Color.FromArgb(128, 18, 18, 20)))
+                using (var borderPen = new Pen(Color.FromArgb(90, 60, 60, 64), Math.Max(1f, timeH * 0.01f)))
+                using (var hingePen = new Pen(Color.Black, hingeW))
+                using (var hingeShadow = new Pen(Color.FromArgb(120, 8, 8, 10), Math.Max(1f, timeH * 0.02f)))
+                using (var br = new SolidBrush(color))
+                {
+                    FillRounded(g, cardBg, cardRect, cardRadius);
+                    DrawRoundedBorder(g, borderPen, cardRect, cardRadius);
+
+                    g.DrawLine(hingeShadow,
+                        cardRect.Left + cardRadius, hingeY + hingeW * 0.4f,
+                        cardRect.Right - cardRadius, hingeY + hingeW * 0.4f);
+                    g.DrawLine(hingePen,
+                        cardRect.Left + cardRadius, hingeY,
+                        cardRect.Right - cardRadius, hingeY);
+
+                    // Static text split along the hinge — draw top half text and bottom half text
+                    // inside their clipped regions so the hinge line visually bisects the glyph.
+                    float innerX = cardRect.Left + cardPadX;
+                    float innerTop = cardRect.Top + cardPadY;
+                    float innerW = cardRect.Width - (isColon[i] ? 2 * cardPadX * 0.4f : 2 * cardPadX);
+                    float innerMid = innerTop + timeH / 2f;
+                    string ch = chars[i].ToString();
+
+                    using (var topClip = new Region(new RectangleF(innerX, innerTop, innerW, innerMid - innerTop)))
+                    {
+                        var os = g.Save();
+                        g.SetClip(topClip, CombineMode.Replace);
+                        g.DrawString(ch, big, br, innerX, innerTop, _fmt);
+                        g.Restore(os);
+                    }
+                    using (var botClip = new Region(new RectangleF(innerX, innerMid, innerW, timeH - (innerMid - innerTop))))
+                    {
+                        var os = g.Save();
+                        g.SetClip(botClip, CombineMode.Replace);
+                        g.DrawString(ch, big, br, innerX, innerTop, _fmt);
+                        g.Restore(os);
+                    }
+                }
+
+                cursorX += w + cardGap;
             }
         }
 
