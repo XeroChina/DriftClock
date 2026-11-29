@@ -249,6 +249,9 @@ namespace DriftClock
 
         public bool PreFilterMessage(ref Message m)
         {
+            // Automated verification sets DRIFTCLOCK_KEEPALIVE=1 so synthetic input (IME, AHK, automation)
+            // can't kill the saver mid-capture. Normal runs are unaffected.
+            if (Environment.GetEnvironmentVariable("DRIFTCLOCK_KEEPALIVE") == "1") return false;
             bool quit = false;
             switch (m.Msg)
             {
