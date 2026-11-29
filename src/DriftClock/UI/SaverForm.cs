@@ -29,13 +29,14 @@ namespace DriftClock
         private DriftSample _drift;
         private string _key;
 
-        // Flip animation state: active for ~500ms around a minute rollover.
-        private const int FlipDurationMs = 500;
+        // Flip animation state: active for ~800ms around a minute rollover.
+        private const int FlipDurationMs = 800;
         private const int FlipTickMs = 33;  // ~30 fps during the flip
         private bool _flipActive;
         private DateTime _flipStart;
         private DateTime _flipFromTime;
         private int _lastMinuteSeen = -1;
+        private bool _forceFlipOnStart = true;  // first frame shows the flip animation so users see it work
 
         public SaverForm(Screen screen, bool primary, DataService data, Settings settings)
         {
@@ -97,6 +98,19 @@ namespace DriftClock
             double minutes = Math.Floor((now.ToUniversalTime() - Epoch).TotalMilliseconds / 250.0) * 250.0 / 60000.0;
             DriftSample drift = DriftPath.Sample(minutes, _driftSpeed);
             ScreenState state = _data.Current;
+
+            // Force a flip on the very first tick so the animation is visible immediately, not 0-60s later.
+            if (_forceFlipOnStart)
+            {
+                _forceFlipOnStart = false;
+                _flipActive = true;
+                _flipStart = now;
+                // Show the same time for both panels — the user still sees the *animation* even though digits match.
+                // We subtract a minute so old/new are guaranteed to differ on every launch.
+                _flipFromTime = now.AddMinutes(-1);
+                _lastMinuteSeen = now.Hour * 60 + now.Minute;
+                _timer.Interval = FlipTickMs;
+            }
 
             int curMinute = now.Hour * 60 + now.Minute;
             if (_lastMinuteSeen >= 0 && curMinute != _lastMinuteSeen && !_flipActive)

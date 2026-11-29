@@ -38,7 +38,8 @@ namespace DriftClock
             BurnInLevel = BurnIn.Normal;
             ManualNightStart = TimeSpan.FromHours(23);
             ManualNightEnd = TimeSpan.FromHours(7);
-            UseBlurBackground = false;
+            ClockFontFamily = "Bebas Neue";
+            UseBlurBackground = true;
             BlurStrengthPercent = 40;   // mapped down to a concrete radius at capture time
             BlurDarkenPercent = 70;     // 70% black overlay on the blurred desktop
         }
