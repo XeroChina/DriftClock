@@ -219,8 +219,10 @@ namespace DriftClock
         }
 
         /// <summary>
-        /// Renders the time digits with a vertical split panel flip. The top half of the time area folds down
-        /// (showing old → new) and the bottom half folds up (showing old → new), meeting at the midline.
+        /// Renders the time with a Solari-style flip: each digit sits in a rounded card with a visible
+        /// hinge line across the middle. Top half rotates down (old→new), bottom half rotates up (old→new).
+        /// Horizontal scale follows |cos(angle)| for the 3D "edge-on" look, and panel brightness dips as
+        /// it rotates away from the viewer.
         /// </summary>
         private void FlipTime(Graphics g, DateTime now, DateTime oldNow, Settings s, ClockLayout l,
                               float left, float top, Color color, float progress)
@@ -229,48 +231,136 @@ namespace DriftClock
             string oldTime = oldNow.ToString(s.Use12Hour ? "h\\:mm" : "HH\\:mm", CultureInfo.InvariantCulture);
             Font big = l.Big;
 
-            float timeTop = top;
-            float timeMid = top + l.TimeSize.Height / 2f;
-            float timeBottom = top + l.TimeSize.Height;
-            float timeRight = left + l.TimeSize.Width;
-            float sufX = left + l.TimeSize.Width + (l.Suffix == null ? 0 : l.SufPx * 0.4f);
+            float timeX = left;
+            float timeY = top;
+            float timeW = l.TimeSize.Width;
+            float timeH = l.TimeSize.Height;
+            float timeMid = timeY + timeH / 2f;
+            float sufX = left + timeW + (l.Suffix == null ? 0 : l.SufPx * 0.4f);
 
-            // Helper: draw a time string confined to a clip rect, with an optional vertical scale + translate
-            // so the content emerges from its resting edge.
-            Action<string, RectangleF, float, float> drawInClip = (text, clipRect, scale, fromEdge) =>
+            // ---- 1. Card background (rounded rect under the entire time area) + hinge line ----
+            float cardPad = timeH * 0.12f;        // inner padding
+            float cardRadius = timeH * 0.08f;     // corner radius
+            var cardRect = new RectangleF(timeX - cardPad, timeY - cardPad,
+                                           timeW + 2 * cardPad, timeH + 2 * cardPad);
+
+            // Dark card — matches the Solari aesthetic. Slightly lighter than pure black.
+            using (var cardBg = new SolidBrush(Color.FromArgb(26, 26, 28)))  // ~#1A1A1C
+            using (var hingePen = new Pen(Color.FromArgb(60, 60, 64), Math.Max(1f, timeH * 0.015f)))
+            using (var borderPen = new Pen(Color.FromArgb(48, 48, 52), Math.Max(1f, timeH * 0.012f)))
             {
-                if (scale <= 0.001f) return;
+                FillRounded(g, cardBg, cardRect, cardRadius);
+                g.DrawArc(borderPen, cardRect.Left, cardRect.Top, 2 * cardRadius, 2 * cardRadius, 180, 90);
+                g.DrawArc(borderPen, cardRect.Right - 2 * cardRadius, cardRect.Top, 2 * cardRadius, 2 * cardRadius, 270, 90);
+                g.DrawArc(borderPen, cardRect.Right - 2 * cardRadius, cardRect.Bottom - 2 * cardRadius, 2 * cardRadius, 2 * cardRadius, 0, 90);
+                g.DrawArc(borderPen, cardRect.Left, cardRect.Bottom - 2 * cardRadius, 2 * cardRadius, 2 * cardRadius, 90, 90);
+                g.DrawLine(borderPen, cardRect.Left + cardRadius, cardRect.Top, cardRect.Right - cardRadius, cardRect.Top);
+                g.DrawLine(borderPen, cardRect.Left + cardRadius, cardRect.Bottom, cardRect.Right - cardRadius, cardRect.Bottom);
+
+                // Hinge line across the middle — slightly lighter + a subtle shadow above it.
+                float hingeY = timeMid;
+                using (var shadowPen = new Pen(Color.FromArgb(18, 18, 20)))
+                {
+                    g.DrawLine(shadowPen, cardRect.Left + cardRadius, hingeY - 1, cardRect.Right - cardRadius, hingeY - 1);
+                }
+                g.DrawLine(hingePen, cardRect.Left + cardRadius, hingeY, cardRect.Right - cardRadius, hingeY);
+            }
+
+            // ---- 2. Rotation parameters ----
+            // Both panels rotate 0→π radians over the full animation. At angle θ the apparent horizontal
+            // scale is |cos θ| (full when facing viewer, zero when edge-on) and the panel's far edge
+            // swings down (top half) or up (bottom half) by (panelHeight/2)·sin θ.
+            double topAngle = progress * Math.PI;
+            double botAngle = progress * Math.PI;
+            float topScaleX = (float)Math.Abs(Math.Cos(topAngle));
+            float botScaleX = (float)Math.Abs(Math.Cos(botAngle));
+
+            // Top panel swings DOWN around its bottom edge (the hinge). After 90° the "back" face — which
+            // is painted with the new digit — becomes visible facing upward.
+            float topSwingY = (float)(Math.Sin(topAngle) * (timeH / 2.0));
+
+            // Bottom panel swings UP around its top edge (the hinge). After 90° its back face (new digit)
+            // becomes visible facing downward.
+            float botSwingY = (float)(Math.Sin(botAngle) * (timeH / 2.0));
+
+            // Brightness factor: a panel that's rotated edge-on reflects almost no light (it disappears
+            // against the dark card). cos θ clamped to [0, 1] gives us the shading.
+            float topShade = Math.Max(0f, (float)Math.Cos(topAngle));   // 1 → 0 → -1, clamped to 1 → 0
+            float botShade = Math.Max(0f, (float)Math.Cos(botAngle));
+
+            // ---- 3. Top half panel ----
+            // 0..0.5: showing OLD digit rotating down (face-on at θ=0, edge-on at θ=π/2)
+            // 0.5..1: showing NEW digit rotating back up into place (its back face now visible)
+            string topText = progress < 0.5 ? oldTime : newTime;
+            using (var clip = new Region(new RectangleF(timeX, timeY, timeW, timeMid - timeY)))
+            {
                 var oldState = g.Save();
-                g.SetClip(clipRect, CombineMode.Intersect);
-                // scale around the middle horizontal line of the full time area
-                g.TranslateTransform(0, timeMid);
-                g.ScaleTransform(1f, scale);
-                g.TranslateTransform(0, -timeMid + fromEdge * (1f - scale));
-                // Now compensate so the baseline sits at the right Y after scaling
-                float yOffset = (timeMid - fromEdge) * (1f - scale);
-                g.DrawString(text, big, new SolidBrush(color), left, timeTop + yOffset, _fmt);
+                g.SetClip(clip, CombineMode.Replace);
+
+                // The panel's visual center during rotation swings downward.
+                float pivotY = timeMid;
+                float visualCenterY = pivotY + topSwingY / 2f;
+
+                // Darken as the panel rotates away.
+                Color topColor = Gray(ColorToGray(color), Math.Max(0.15f, topShade));
+
+                g.TranslateTransform(timeX + timeW / 2f, visualCenterY);
+                g.ScaleTransform(topScaleX, 1f);
+                g.TranslateTransform(-(timeX + timeW / 2f), -visualCenterY);
+
+                DrawTimeText(g, big, topText, timeX, timeY, timeW, timeH, timeMid, topColor, sufX, l, _fmt);
+
+                g.Restore(oldState);
+            }
+
+            // ---- 4. Bottom half panel ----
+            // 0..0.5: showing OLD digit rotating up
+            // 0.5..1: showing NEW digit rotating back down into place
+            string botText = progress < 0.5 ? oldTime : newTime;
+            using (var clip = new Region(new RectangleF(timeX, timeMid, timeW, timeY + timeH - timeMid)))
+            {
+                var oldState = g.Save();
+                g.SetClip(clip, CombineMode.Replace);
+
+                float pivotY = timeMid;
+                float visualCenterY = pivotY - botSwingY / 2f;
+
+                Color botColor = Gray(ColorToGray(color), Math.Max(0.15f, botShade));
+
+                g.TranslateTransform(timeX + timeW / 2f, visualCenterY);
+                g.ScaleTransform(botScaleX, 1f);
+                g.TranslateTransform(-(timeX + timeW / 2f), -visualCenterY);
+
+                DrawTimeText(g, big, botText, timeX, timeY, timeW, timeH, timeMid, botColor, sufX, l, _fmt);
+
+                g.Restore(oldState);
+            }
+
+            // ---- 5. At the exact midpoint (progress=0.5), both panels are edge-on (scaleX=0). ----
+            // The hinge line is already drawn above; nothing more needed — it looks intentional.
+        }
+
+        /// <summary>Helper: draw the time string + optional suffix at natural resting position.</summary>
+        private static void DrawTimeText(Graphics g, Font big, string text,
+                                         float timeX, float timeY, float timeW, float timeH, float timeMid,
+                                         Color color, float sufX, ClockLayout l, StringFormat fmt)
+        {
+            using (var br = new SolidBrush(color))
+            {
+                g.DrawString(text, big, br, timeX, timeY, fmt);
                 if (l.Suffix != null)
                 {
-                    Font sf = GetFont(_textFamily, l.SufPx);
-                    float sy = timeTop + l.TimeSize.Height * 0.62f;
-                    g.DrawString(l.Suffix, sf, new SolidBrush(color), sufX, sy + yOffset, _fmt);
+                    Font sf = big;   // suffix uses the same font as the main time in card mode
+                    float sy = timeY + timeH * 0.62f;
+                    g.DrawString(l.Suffix, sf, br, sufX, sy, fmt);
                 }
-                g.Restore(oldState);
-            };
+            }
+        }
 
-            // Top half panel: old time collapses down, new time emerges from the split line upward.
-            var topClip = new RectangleF(left, timeTop, timeRight - left, timeMid - timeTop);
-            float topScaleOld = Math.Max(0f, 1f - progress * 2f);          // 1 → 0
-            float topScaleNew = Math.Max(0f, (progress - 0.5f) * 2f);        // 0 → 1
-            drawInClip(oldTime, topClip, topScaleOld, timeMid);
-            drawInClip(newTime, topClip, topScaleNew, timeMid);
-
-            // Bottom half panel: old time collapses up, new time emerges from the split line downward.
-            var botClip = new RectangleF(left, timeMid, timeRight - left, timeBottom - timeMid);
-            float botScaleOld = Math.Max(0f, 1f - progress * 2f);          // 1 → 0
-            float botScaleNew = Math.Max(0f, (progress - 0.5f) * 2f);        // 0 → 1
-            drawInClip(oldTime, botClip, botScaleOld, timeMid);
-            drawInClip(newTime, botClip, botScaleNew, timeMid);
+        /// <summary>Luminance helper for darkening flip panels: extract gray intensity from a Color.</summary>
+        private static int ColorToGray(Color c)
+        {
+            return (int)(0.299 * c.R + 0.587 * c.G + 0.114 * c.B);
         }
 
         /// <summary>1 while the corner block is clear of the clock, 0 when the clock runs over it.</summary>
