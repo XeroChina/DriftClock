@@ -27,6 +27,7 @@ namespace DriftClock
         private readonly Dictionary<string, Font> _fonts = new Dictionary<string, Font>();
         private readonly StringFormat _fmt = new StringFormat(StringFormat.GenericTypographic);
         private readonly StringFormat _center = new StringFormat(StringFormat.GenericTypographic);
+        private readonly StringFormat _centerH = new StringFormat(StringFormat.GenericTypographic);
         // Last-frame debug values for the keepalive render log.
         private PointF _dbgDrift;
         private float _dbgLeft, _dbgTop;
@@ -40,6 +41,8 @@ namespace DriftClock
             _center.FormatFlags |= StringFormatFlags.NoWrap;
             _center.Alignment = StringAlignment.Center;
             _center.LineAlignment = StringAlignment.Center;
+            _centerH.FormatFlags |= StringFormatFlags.NoWrap;
+            _centerH.Alignment = StringAlignment.Center;   // horizontal only — vertical is baseline-math'ed
         }
 
         public void Dispose()
@@ -48,6 +51,7 @@ namespace DriftClock
             _fonts.Clear();
             _fmt.Dispose();
             _center.Dispose();
+            _centerH.Dispose();
         }
 
         public string RenderKey(DateTime now, ScreenState st, DriftSample drift)
@@ -305,7 +309,7 @@ namespace DriftClock
                 g.ScaleTransform(scaleX, 1f);
                 g.TranslateTransform(-cx, -visualCY);
                 using (var br = new SolidBrush(color))
-                    g.DrawString(ch.ToString(), l.Big, br, cardRect, _center);
+                    DrawDigit(g, ch, l.Big, cardRect, br, l.Px);
                 g.Restore(os);
             }
         }
@@ -330,6 +334,29 @@ namespace DriftClock
             if (!RectValid(cardRect) || float.IsNaN(hingeY) || hingeW <= 0f) return;
             using (var pen = new Pen(Color.FromArgb(14, 14, 16), hingeW))
                 g.DrawLine(pen, cardRect.Left, hingeY, cardRect.Right, hingeY);
+        }
+
+        /// <summary>
+        /// Draw a digit so its OPTICAL middle sits exactly at the card's middle — where the hinge line
+        /// crosses. Line-height centering would place the glyph too high (the line box includes descent
+        /// space digits never use), so this positions the baseline explicitly:
+        ///   baseline = card middle + cap/2  →  glyph spans [middle - cap/2, middle + cap/2].
+        /// </summary>
+        private void DrawDigit(Graphics g, char ch, Font font, RectangleF cardRect, Brush brush, float px)
+        {
+            if (_clockFamily == null)
+            {
+                g.DrawString(ch.ToString(), font, brush, cardRect, _center);
+                return;
+            }
+            FontStyle style = FontStyle.Bold;
+            float em = _clockFamily.GetEmHeight(style);
+            float ascent = _clockFamily.GetCellAscent(style) / em * px;
+            float cap = CapRatio * px;
+            float baselineY = cardRect.Top + cardRect.Height / 2f + cap / 2f;
+            float lineTop = baselineY - ascent;
+            var pos = new PointF(cardRect.Left + cardRect.Width / 2f, lineTop);
+            g.DrawString(ch.ToString(), font, brush, pos, _centerH);
         }
 
         /// <summary>Stroke-only rounded rect.</summary>
@@ -387,6 +414,7 @@ namespace DriftClock
             public float CardH;
             public float CardGap;
             public float CardsWidth;
+            public float Px;
         }
 
         private ClockLayout MeasureClock(Graphics g, Rectangle b, DateTime now, Settings s, CultureInfo culture, float margin)
@@ -469,7 +497,10 @@ namespace DriftClock
             return n;
         }
 
-        /// <summary>Card sizing: near-square tiles, digits filling ~3/4 of the card, small gaps.
+        /// <summary>Approximate cap-height ratio of a digit glyph vs the em size (Segoe UI family).</summary>
+        private const float CapRatio = 0.72f;
+
+        /// <summary>Card sizing: tiles hug the digits (~12% side padding, ~88% vertical fill).
         /// Takes the layout BY REF — ClockLayout is a struct, so by-value would mutate a throwaway copy.</summary>
         private void ComputeCardMetrics(Graphics g, ref ClockLayout l, string time, float px, int digitCount)
         {
@@ -478,13 +509,16 @@ namespace DriftClock
             if (l.TimeSize.Height <= 0f || float.IsNaN(l.TimeSize.Height))
                 l.TimeSize = new SizeF(px * 2.6f, px * 1.15f);
 
+            l.Px = px;
+
             float digitW = 0f;
             for (char d = '0'; d <= '9'; d++)
                 digitW = Math.Max(digitW, Measure(g, d.ToString(), l.Big).Width);
             if (digitW <= 0f || float.IsNaN(digitW)) digitW = l.TimeSize.Height * 0.55f;
 
-            l.CardH = l.TimeSize.Height * 1.02f;
-            l.CardW = Math.Max(l.CardH * 0.70f, digitW * 1.35f);
+            float cap = CapRatio * px;
+            l.CardH = cap * 1.14f;                                   // digit fills ~88% of the card height
+            l.CardW = Math.Max(digitW * 1.12f, l.CardH * 0.55f);     // ~12% padding per side
             l.CardGap = px * 0.09f;
             l.CardsWidth = digitCount * l.CardW + Math.Max(0, digitCount - 1) * l.CardGap;
         }
@@ -535,7 +569,7 @@ namespace DriftClock
                     float hingeY = cardRect.Top + cardH / 2f;
 
                     DrawCard(g, cardRect, radius);
-                    g.DrawString(c.ToString(), l.Big, br, cardRect, _center);
+                    DrawDigit(g, c, l.Big, cardRect, br, l.Px);
                     DrawHinge(g, cardRect, hingeY, hingeW);
 
                     cursorX += cardW + cardGap;
