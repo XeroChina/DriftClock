@@ -47,7 +47,6 @@ namespace DriftClock
             _center.Dispose();
         }
 
-        /// <summary>Changes only when the drawn output would change (minute, position, night, extras content).</summary>
         public string RenderKey(DateTime now, ScreenState st, DriftSample drift)
         {
             var sb = new StringBuilder();
@@ -68,8 +67,6 @@ namespace DriftClock
 
         private static string Pos(PointF p)
         {
-            // Three decimals: the drift moves about 20 px per repaint, so a coarser key would freeze the
-            // picture in visible steps.
             return Math.Round(p.X, 3).ToString(CultureInfo.InvariantCulture) + "," +
                    Math.Round(p.Y, 3).ToString(CultureInfo.InvariantCulture) + ";";
         }
@@ -79,8 +76,6 @@ namespace DriftClock
             if (st == null) st = new ScreenState();
             CultureInfo culture = CultureInfo.CurrentCulture;
             float f = st.IsNight ? Math.Max(10, Math.Min(100, s.NightBrightnessPercent)) / 100f : 1f;
-            // Daytime ceiling on the clock itself: the night setting dims the whole picture, this one only caps
-            // how bright the big digits may get, so a dim clock can be combined with bright corner info.
             float cap = Math.Max(20, Math.Min(100, s.MaxBrightnessPercent)) / 100f;
             float clockF = f * cap;
 
@@ -88,10 +83,8 @@ namespace DriftClock
             g.SmoothingMode = SmoothingMode.AntiAlias;
 
             float margin = Math.Max(b.Width, b.Height) * 0.02f;
-            float ep = Math.Max(6f, b.Height * 0.024f); // extras font size in px
+            float ep = Math.Max(6f, b.Height * 0.024f);
 
-            // The clock is sized so it still fits when parked against any edge, then it roams the leftover space.
-            // The burn-in level decides how much of that leftover space it may use.
             float reach = BurnIn.RangeFactor(s.BurnInLevel);
             ClockLayout layout = MeasureClock(g, b, now, s, culture, margin);
             float roomX = Math.Max(0f, b.Width - 2 * margin - layout.BlockWidth) * reach;
@@ -103,9 +96,6 @@ namespace DriftClock
 
             var clockRect = new RectangleF(left, top, layout.BlockWidth, layout.BlockHeight);
 
-            // The corner blocks slide along the edges inside a small band: they stay legible in their corner but
-            // never sit on the same pixels for long. They fade out while the clock passes over them, so the big
-            // digits always stay readable.
             float bandX = b.Width * 0.06f, bandY = b.Height * 0.08f;
             if (s.ShowWeather && st.Weather != null)
             {
@@ -136,13 +126,12 @@ namespace DriftClock
                 DrawMonth(g, right, bottom, ep, now, culture, f, Gray(ExtraGray, f * k), k);
             }
 
-            // The clock goes on top of everything, so its strokes always win over the dim corner info.
             DrawClock(g, now, s, layout, left, top, Gray(ClockGray, clockF), Gray(DateGray, clockF), Gray(ExtraGray, clockF));
         }
 
         /// <summary>
         /// Same layout as <see cref="Draw"/> but the big time digits flip from <paramref name="oldNow"/> to
-        /// <paramref name="now"/> using a "top half folds down, bottom half folds up" effect.
+        /// <paramref name="now"/> with per-digit Solari cards.
         /// <param name="progress">0 = old time fully visible, 1 = new time fully visible.</param>
         public void DrawFlip(Graphics g, Rectangle b, DateTime now, DateTime oldNow,
                              ScreenState st, Settings s, DriftSample drift, float progress)
@@ -170,7 +159,6 @@ namespace DriftClock
 
             var clockRect = new RectangleF(left, top, layout.BlockWidth, layout.BlockHeight);
 
-            // Draw extras and date exactly like the static version — they don't flip.
             float bandX = b.Width * 0.06f, bandY = b.Height * 0.08f;
             if (s.ShowWeather && st.Weather != null)
             {
@@ -200,15 +188,11 @@ namespace DriftClock
                 float k = Fade(MonthBounds(g, right, bottom, ep, now, culture), clockRect);
                 DrawMonth(g, right, bottom, ep, now, culture, f, Gray(ExtraGray, f * k), k);
             }
-            // Date under the clock stays static during the flip.
             DrawFlipDate(g, now, layout, left, top, Gray(DateGray, clockF));
 
-            // Now the flip itself. Split the time string into a top-half panel and a bottom-half panel.
-            // Each half transitions from old time to new time by scaling vertically around the middle line.
             FlipTime(g, now, oldNow, s, layout, left, top, Gray(ClockGray, clockF), progress);
         }
 
-        /// <summary>Draws the date line under the clock (static, not part of the flip).</summary>
         private void DrawFlipDate(Graphics g, DateTime now, ClockLayout l, float left, float top, Color dateColor)
         {
             using (var db = new SolidBrush(dateColor))
@@ -219,11 +203,22 @@ namespace DriftClock
         }
 
         /// <summary>
-        /// Solari-style flip clock: each character (digit or colon) sits in its own rounded card with a
-        /// thick BLACK hinge line across the exact middle. Cards have gaps between them and semi-transparent
-        /// dark backgrounds so the blurred desktop bleeds through. The top panel of each card rotates down,
-        /// the bottom panel rotates up. Horizontal scale follows |cos θ| and panel brightness follows cos θ
-        /// so panels disappear into the card as they rotate edge-on.
+        /// Per-digit Solari flip clock. Each character has its own rounded card with a thick BLACK hinge
+        /// line across the middle. Top panel rotates DOWN around hinge, bottom panel rotates UP around hinge.
+        /// Horizontal scale = |cos θ| and panel brightness = cos θ for edge-on shading.
+        ///
+        /// Physics model (corrected from earlier version):
+        ///   panelH = timeH / 2   (each half-panel height)
+        ///   hingeY = innerTop + panelH
+        ///   θ = progress * π     (0..180°)
+        ///
+        ///   For top half (hinge at BOTTOM edge, rotates DOWN):
+        ///     visualCenterY = hingeY - (panelH / 2) * cos θ
+        ///     This gives: hingeY - panelH/2 at θ=0, hingeY at θ=π/2, hingeY + panelH/2 at θ=π
+        ///
+        ///   For bottom half (hinge at TOP edge, rotates UP):
+        ///     visualCenterY = hingeY + (panelH / 2) * cos θ
+        ///     This gives: hingeY + panelH/2 at θ=0, hingeY at θ=π/2, hingeY - panelH/2 at θ=π
         /// </summary>
         private void FlipTime(Graphics g, DateTime now, DateTime oldNow, Settings s, ClockLayout l,
                               float left, float top, Color color, float progress)
@@ -233,43 +228,36 @@ namespace DriftClock
             Font big = l.Big;
 
             float timeH = l.TimeSize.Height;
-            float cardGap = timeH * 0.14f;        // gap between adjacent cards
-            float cardPadX = timeH * 0.18f;       // horizontal padding inside each card
-            float cardPadY = timeH * 0.10f;       // vertical padding inside each card
-            float cardRadius = timeH * 0.06f;     // corner radius
-            float hingeW = Math.Max(2f, timeH * 0.025f);  // thick black hinge line
+            float panelH = timeH / 2f;
+            float cardGap = timeH * 0.14f;
+            float cardPadX = timeH * 0.18f;
+            float cardPadY = timeH * 0.10f;
+            float cardRadius = timeH * 0.06f;
+            float hingeW = Math.Max(2f, timeH * 0.025f);
 
-            // Pre-measure each character so we can size and position its card independently.
             var chars = new char[newTime.Length];
             for (int i = 0; i < chars.Length; i++) chars[i] = newTime[i];
-
             float totalCardsWidth = 0;
             var charWidths = new float[chars.Length];
             var isColon = new bool[chars.Length];
             for (int i = 0; i < chars.Length; i++)
             {
-                char c = chars[i];
-                isColon[i] = c == ':';
-                // Use the same font for all characters, measure the actual glyph width.
-                SizeF sz = Measure(g, c.ToString(), big);
-                charWidths[i] = sz.Width;
-                // Colons are thin — give them a narrower card so they look like spacers, not digits.
-                float charBoxW = isColon[i] ? charWidths[i] + 2 * cardPadX * 0.4f
-                                            : charWidths[i] + 2 * cardPadX;
-                totalCardsWidth += charBoxW;
+                isColon[i] = chars[i] == ':';
+                charWidths[i] = Measure(g, chars[i].ToString(), big).Width;
+                float w = isColon[i] ? charWidths[i] + 2 * cardPadX * 0.4f
+                                     : charWidths[i] + 2 * cardPadX;
+                totalCardsWidth += w;
                 if (i > 0) totalCardsWidth += cardGap;
             }
 
-            // Center the whole card row around (left, top) — the original DrawString anchors at left.
             float rowLeft = left + (l.TimeSize.Width - totalCardsWidth) / 2f;
             float timeY = top;
 
-            // ---- Draw cards + hinge lines ----
+            // ---- Animation math ----
             double angle = progress * Math.PI;
-            float cosA = Math.Max(0f, (float)Math.Cos(angle));   // brightness factor, 1→0
-            float swingTop = (float)(Math.Sin(angle) * (timeH / 2.0));
-            float swingBot = (float)(Math.Sin(angle) * (timeH / 2.0));
-            float scaleX = (float)Math.Abs(Math.Cos(angle));
+            float cosA = Math.Max(0f, (float)Math.Cos(angle));      // brightness 1→0
+            float scaleX = (float)Math.Abs(Math.Cos(angle));        // horizontal shrink 1→0
+            float panelHCosA = panelH * 0.5f * cosA;                // reuse in formulas below
 
             float cursorX = rowLeft;
             for (int i = 0; i < chars.Length; i++)
@@ -280,73 +268,56 @@ namespace DriftClock
                 var cardRect = new RectangleF(cursorX, timeY - cardPadY, w, h);
                 float hingeY = cardRect.Top + h / 2f;
 
-                // ---- Card background: semi-transparent dark so the blur shows through ----
-                using (var cardBg = new SolidBrush(Color.FromArgb(128, 18, 18, 20)))  // ~50% alpha, near-black
-                using (var borderPen = new Pen(Color.FromArgb(90, 60, 60, 64), Math.Max(1f, timeH * 0.01f)))
-                using (var hingePen = new Pen(Color.Black, hingeW))
-                using (var hingeShadow = new Pen(Color.FromArgb(120, 8, 8, 10), Math.Max(1f, timeH * 0.02f)))
-                {
-                    FillRounded(g, cardBg, cardRect, cardRadius);
+                DrawCard(g, cardRect, cardRadius, hingeY, hingeW);
 
-                    // Subtle border — very dark gray outline so cards read against any blur content.
-                    DrawRoundedBorder(g, borderPen, cardRect, cardRadius);
-
-                    // Thick BLACK hinge line across the exact middle of the card.
-                    // Draw a faint dark shadow under it for depth, then the solid black line on top.
-                    g.DrawLine(hingeShadow,
-                        cardRect.Left + cardRadius, hingeY + hingeW * 0.4f,
-                        cardRect.Right - cardRadius, hingeY + hingeW * 0.4f);
-                    g.DrawLine(hingePen,
-                        cardRect.Left + cardRadius, hingeY,
-                        cardRect.Right - cardRadius, hingeY);
-                }
-
-                // ---- Flip panels for this card ----
                 float innerX = cardRect.Left + cardPadX;
                 float innerTop = cardRect.Top + cardPadY;
                 float innerW = cardRect.Width - (isColon[i] ? 2 * cardPadX * 0.4f : 2 * cardPadX);
-                float innerH = timeH;
-                float innerMid = innerTop + innerH / 2f;
+                // innerMid = innerTop + panelH  (hinge line position in inner coordinates)
+                float innerHingeY = innerTop + panelH;
 
-                string topChar = progress < 0.5 ? oldTime[i].ToString() : newTime[i].ToString();
-                string botChar = progress < 0.5 ? oldTime[i].ToString() : newTime[i].ToString();
+                // Pick which character to show: 0..0.5 old, 0.5..1 new
+                char topChar = progress < 0.5 ? oldTime[i] : newTime[i];
+                char botChar = progress < 0.5 ? oldTime[i] : newTime[i];
 
-                // Top half: old → new, rotates DOWN around the hinge.
-                using (var topClip = new Region(new RectangleF(innerX, innerTop, innerW, innerMid - innerTop)))
+                // ---- Top half panel: rotates DOWN around hinge ----
+                // clip rect: innerTop .. innerHingeY
+                using (var topClip = new Region(new RectangleF(innerX, innerTop, innerW, innerHingeY - innerTop)))
                 {
                     var os = g.Save();
                     g.SetClip(topClip, CombineMode.Replace);
 
-                    float pivotY = innerMid;
-                    float visualCenterY = pivotY + swingTop / 2f;
+                    // visual center Y: hingeY - (panelH/2) * cos(θ)
+                    float visualCY = innerHingeY - panelHCosA;
                     Color tc = Gray(ColorToGray(color), Math.Max(0.15f, cosA));
 
-                    g.TranslateTransform(innerX + innerW / 2f, visualCenterY);
+                    g.TranslateTransform(innerX + innerW / 2f, visualCY);
                     g.ScaleTransform(scaleX, 1f);
-                    g.TranslateTransform(-(innerX + innerW / 2f), -visualCenterY);
+                    g.TranslateTransform(-(innerX + innerW / 2f), -visualCY);
 
                     using (var br = new SolidBrush(tc))
-                        g.DrawString(topChar, big, br, innerX, innerTop, _fmt);
+                        g.DrawString(topChar.ToString(), big, br, innerX, innerTop, _fmt);
 
                     g.Restore(os);
                 }
 
-                // Bottom half: old → new, rotates UP around the hinge.
-                using (var botClip = new Region(new RectangleF(innerX, innerMid, innerW, innerTop + innerH - innerMid)))
+                // ---- Bottom half panel: rotates UP around hinge ----
+                // clip rect: innerHingeY .. innerTop + timeH
+                using (var botClip = new Region(new RectangleF(innerX, innerHingeY, innerW, innerTop + timeH - innerHingeY)))
                 {
                     var os = g.Save();
                     g.SetClip(botClip, CombineMode.Replace);
 
-                    float pivotY = innerMid;
-                    float visualCenterY = pivotY - swingBot / 2f;
+                    // visual center Y: hingeY + (panelH/2) * cos(θ)
+                    float visualCY = innerHingeY + panelHCosA;
                     Color bc = Gray(ColorToGray(color), Math.Max(0.15f, cosA));
 
-                    g.TranslateTransform(innerX + innerW / 2f, visualCenterY);
+                    g.TranslateTransform(innerX + innerW / 2f, visualCY);
                     g.ScaleTransform(scaleX, 1f);
-                    g.TranslateTransform(-(innerX + innerW / 2f), -visualCenterY);
+                    g.TranslateTransform(-(innerX + innerW / 2f), -visualCY);
 
                     using (var br = new SolidBrush(bc))
-                        g.DrawString(botChar, big, br, innerX, innerTop, _fmt);
+                        g.DrawString(botChar.ToString(), big, br, innerX, innerTop, _fmt);
 
                     g.Restore(os);
                 }
@@ -354,21 +325,45 @@ namespace DriftClock
                 cursorX += w + cardGap;
             }
 
-            // ---- Suffix (AM/PM) — outside the card row, simple static text ----
             if (l.Suffix != null)
             {
                 using (var br = new SolidBrush(color))
                 {
                     Font sf = GetFont(_textFamily, l.SufPx);
                     float sufY = top + timeH * 0.62f;
-                    // Anchor suffix to the right of the last card.
                     float sufX = rowLeft + totalCardsWidth + l.SufPx * 0.4f;
                     g.DrawString(l.Suffix, sf, br, sufX, sufY, _fmt);
                 }
             }
         }
 
-        /// <summary>Stroke-only version of FillRounded for card borders.</summary>
+        /// <summary>
+        /// Draw one Solari card: semi-transparent rounded rect background, subtle border, thick BLACK
+        /// hinge line across the middle with a soft shadow below it.
+        /// </summary>
+        private static void DrawCard(Graphics g, RectangleF cardRect, float radius, float hingeY, float hingeW)
+        {
+            // Lighter semi-transparent background — #3A3A3E at ~70% alpha, clearly visible but still lets
+            // the blurred desktop through. Darker colors like #121214 were invisible over the blur.
+            using (var cardBg = new SolidBrush(Color.FromArgb(180, 58, 58, 62)))
+            using (var borderPen = new Pen(Color.FromArgb(200, 100, 100, 110), Math.Max(1.5f, hingeW * 0.35f)))
+            using (var hingePen = new Pen(Color.Black, hingeW))
+            using (var hingeShadow = new Pen(Color.FromArgb(140, 6, 6, 8), Math.Max(1f, hingeW * 0.8f)))
+            {
+                FillRounded(g, cardBg, cardRect, radius);
+                DrawRoundedBorder(g, borderPen, cardRect, radius);
+
+                // Shadow under the hinge line — darker, slightly thicker — so the black hinge reads sharply.
+                g.DrawLine(hingeShadow,
+                    cardRect.Left + radius, hingeY + hingeW * 0.3f,
+                    cardRect.Right - radius, hingeY + hingeW * 0.3f);
+                g.DrawLine(hingePen,
+                    cardRect.Left + radius, hingeY,
+                    cardRect.Right - radius, hingeY);
+            }
+        }
+
+        /// <summary>Stroke-only rounded rect.</summary>
         private static void DrawRoundedBorder(Graphics g, Pen pen, RectangleF r, float radius)
         {
             float d = radius * 2;
@@ -383,7 +378,12 @@ namespace DriftClock
             }
         }
 
-        /// <summary>1 while the corner block is clear of the clock, 0 when the clock runs over it.</summary>
+        /// <summary>Luminance helper.</summary>
+        private static int ColorToGray(Color c)
+        {
+            return (int)(0.299 * c.R + 0.587 * c.G + 0.114 * c.B);
+        }
+
         private static float Fade(RectangleF extra, RectangleF clock)
         {
             float dx = Math.Max(0f, Math.Max(clock.Left - extra.Right, extra.Left - clock.Right));
@@ -392,7 +392,6 @@ namespace DriftClock
             return Math.Max(0f, Math.Min(1f, d / 56f));
         }
 
-        /// <summary>Maps a drift value in [-1, 1] onto the free space.</summary>
         private static float Unit(float v)
         {
             return (v + 1f) * 0.5f;
@@ -400,7 +399,6 @@ namespace DriftClock
 
         // ---- centre ------------------------------------------------------------------------------------------
 
-        /// <summary>Metrics of the clock block: fonts, sizes and the offset of the date under the time.</summary>
         private struct ClockLayout
         {
             public Font Big;
@@ -426,7 +424,6 @@ namespace DriftClock
                 if (string.IsNullOrEmpty(l.Suffix)) l.Suffix = now.Hour < 12 ? "AM" : "PM";
             }
 
-            // Leave room on both sides so the clock can be parked against either edge without being cut off.
             float maxWidth = b.Width - 2 * margin;
             float px = b.Height * 0.34f;
             l.Big = GetFont(_clockFamily, px);
@@ -468,11 +465,9 @@ namespace DriftClock
                 if (l.TimeSize.Height >= 96f) g.TextRenderingHint = TextRenderingHint.AntiAlias;
                 try
                 {
-                    // Per-digit Solari cards — always visible (both static and flipping modes).
-                    string time = now.ToString(s.Use12Hour ? "h\\:mm" : "HH\\:mm", CultureInfo.InvariantCulture);
-                    DrawStaticCards(g, time, l, left, top, clockColor);
+                    DrawStaticCards(g, now.ToString(s.Use12Hour ? "h\\:mm" : "HH\\:mm", CultureInfo.InvariantCulture),
+                                    l, left, top, clockColor);
 
-                    // Suffix (AM/PM) and date stay outside the card row.
                     if (l.Suffix != null)
                     {
                         Font sf = GetFont(_textFamily, l.SufPx);
@@ -487,18 +482,18 @@ namespace DriftClock
             }
         }
 
-        /// <summary>Draw the static (non-flipping) time row as per-digit Solari cards.</summary>
+        /// <summary>Static per-digit Solari cards (no animation).</summary>
         private void DrawStaticCards(Graphics g, string time, ClockLayout l, float left, float top, Color color)
         {
             Font big = l.Big;
             float timeH = l.TimeSize.Height;
+            float panelH = timeH / 2f;
             float cardGap = timeH * 0.14f;
             float cardPadX = timeH * 0.18f;
             float cardPadY = timeH * 0.10f;
             float cardRadius = timeH * 0.06f;
             float hingeW = Math.Max(2f, timeH * 0.025f);
 
-            // ---- Measure each character ----
             var chars = new char[time.Length];
             for (int i = 0; i < chars.Length; i++) chars[i] = time[i];
             float totalCardsWidth = 0;
@@ -526,44 +521,27 @@ namespace DriftClock
                 var cardRect = new RectangleF(cursorX, timeY - cardPadY, w, h);
                 float hingeY = cardRect.Top + h / 2f;
 
-                using (var cardBg = new SolidBrush(Color.FromArgb(128, 18, 18, 20)))
-                using (var borderPen = new Pen(Color.FromArgb(90, 60, 60, 64), Math.Max(1f, timeH * 0.01f)))
-                using (var hingePen = new Pen(Color.Black, hingeW))
-                using (var hingeShadow = new Pen(Color.FromArgb(120, 8, 8, 10), Math.Max(1f, timeH * 0.02f)))
+                DrawCard(g, cardRect, cardRadius, hingeY, hingeW);
+
+                float innerX = cardRect.Left + cardPadX;
+                float innerTop = cardRect.Top + cardPadY;
+                float innerW = cardRect.Width - (isColon[i] ? 2 * cardPadX * 0.4f : 2 * cardPadX);
+                float innerHingeY = innerTop + panelH;
+                string ch = chars[i].ToString();
+
                 using (var br = new SolidBrush(color))
+                using (var topClip = new Region(new RectangleF(innerX, innerTop, innerW, innerHingeY - innerTop)))
+                using (var botClip = new Region(new RectangleF(innerX, innerHingeY, innerW, innerTop + timeH - innerHingeY)))
                 {
-                    FillRounded(g, cardBg, cardRect, cardRadius);
-                    DrawRoundedBorder(g, borderPen, cardRect, cardRadius);
+                    var os1 = g.Save();
+                    g.SetClip(topClip, CombineMode.Replace);
+                    g.DrawString(ch, big, br, innerX, innerTop, _fmt);
+                    g.Restore(os1);
 
-                    g.DrawLine(hingeShadow,
-                        cardRect.Left + cardRadius, hingeY + hingeW * 0.4f,
-                        cardRect.Right - cardRadius, hingeY + hingeW * 0.4f);
-                    g.DrawLine(hingePen,
-                        cardRect.Left + cardRadius, hingeY,
-                        cardRect.Right - cardRadius, hingeY);
-
-                    // Static text split along the hinge — draw top half text and bottom half text
-                    // inside their clipped regions so the hinge line visually bisects the glyph.
-                    float innerX = cardRect.Left + cardPadX;
-                    float innerTop = cardRect.Top + cardPadY;
-                    float innerW = cardRect.Width - (isColon[i] ? 2 * cardPadX * 0.4f : 2 * cardPadX);
-                    float innerMid = innerTop + timeH / 2f;
-                    string ch = chars[i].ToString();
-
-                    using (var topClip = new Region(new RectangleF(innerX, innerTop, innerW, innerMid - innerTop)))
-                    {
-                        var os = g.Save();
-                        g.SetClip(topClip, CombineMode.Replace);
-                        g.DrawString(ch, big, br, innerX, innerTop, _fmt);
-                        g.Restore(os);
-                    }
-                    using (var botClip = new Region(new RectangleF(innerX, innerMid, innerW, timeH - (innerMid - innerTop))))
-                    {
-                        var os = g.Save();
-                        g.SetClip(botClip, CombineMode.Replace);
-                        g.DrawString(ch, big, br, innerX, innerTop, _fmt);
-                        g.Restore(os);
-                    }
+                    var os2 = g.Save();
+                    g.SetClip(botClip, CombineMode.Replace);
+                    g.DrawString(ch, big, br, innerX, innerTop, _fmt);
+                    g.Restore(os2);
                 }
 
                 cursorX += w + cardGap;
@@ -572,7 +550,6 @@ namespace DriftClock
 
         // ---- corners -----------------------------------------------------------------------------------------
 
-        /// <summary>Rectangle the weather line occupies, used to fade it when the clock comes close.</summary>
         private RectangleF WeatherBounds(Graphics g, float x, float y, float ep, WeatherInfo w, Settings s)
         {
             Font text = GetFont(_textFamily, ep);
@@ -606,7 +583,6 @@ namespace DriftClock
             }
         }
 
-        /// <summary>Rectangle the battery readout occupies.</summary>
         private RectangleF BatteryBounds(Graphics g, float right, float y, float ep, ScreenState st)
         {
             Font text = GetFont(_textFamily, ep);
@@ -616,7 +592,6 @@ namespace DriftClock
             return new RectangleF(right - tw - bw, y, tw + bw, ep * 1.4f);
         }
 
-        /// <summary>Right-aligned at <paramref name="right"/>.</summary>
         private void DrawBattery(Graphics g, float right, float y, float ep, ScreenState st, Color c)
         {
             Font text = GetFont(_textFamily, ep);
@@ -633,7 +608,6 @@ namespace DriftClock
             }
         }
 
-        /// <summary>Rectangle the event list occupies.</summary>
         private RectangleF EventsBounds(Graphics g, float x, float bottom, float ep, List<EventLine> events)
         {
             Font text = GetFont(_textFamily, ep);
@@ -643,7 +617,6 @@ namespace DriftClock
             return new RectangleF(x, bottom - events.Count * lineH, w, events.Count * lineH);
         }
 
-        /// <summary>Anchored at the bottom-left of the block.</summary>
         private void DrawEvents(Graphics g, float x, float bottom, float ep, List<EventLine> events, Color c)
         {
             Font text = GetFont(_textFamily, ep);
@@ -657,7 +630,6 @@ namespace DriftClock
                 }
         }
 
-        /// <summary>Metrics of the month grid.</summary>
         private struct MonthLayout
         {
             public Font Font;
@@ -665,7 +637,7 @@ namespace DriftClock
             public float LineH;
             public int Lead;
             public int Days;
-            public RectangleF Rect;   // the whole grid
+            public RectangleF Rect;
         }
 
         private MonthLayout MeasureMonth(Graphics g, float right, float bottom, float ep, DateTime now, CultureInfo culture)
@@ -687,13 +659,11 @@ namespace DriftClock
             return m;
         }
 
-        /// <summary>Rectangle the month grid occupies.</summary>
         private RectangleF MonthBounds(Graphics g, float right, float bottom, float ep, DateTime now, CultureInfo culture)
         {
             return MeasureMonth(g, right, bottom, ep, now, culture).Rect;
         }
 
-        /// <summary>Anchored at the bottom-right of the block.</summary>
         private void DrawMonth(Graphics g, float right, float bottom, float ep, DateTime now, CultureInfo culture, float f, Color c, float k)
         {
             MonthLayout m = MeasureMonth(g, right, bottom, ep, now, culture);
@@ -705,7 +675,6 @@ namespace DriftClock
             using (var todayBg = new SolidBrush(Gray(HighlightGray, f * k)))
             using (var todayFg = new SolidBrush(Gray(ClockGray, f * k)))
             {
-                // Centered over the columns (the weekday initials and day numbers are centered in their cells too).
                 g.DrawString(now.ToString("MMMM yyyy", culture).ToUpper(culture), font, br,
                              new RectangleF(x0, y0, m.Rect.Width, lineH), _center);
                 DayOfWeek firstDow = culture.DateTimeFormat.FirstDayOfWeek;
