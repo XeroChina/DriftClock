@@ -27,6 +27,9 @@ namespace DriftClock
         private readonly Dictionary<string, Font> _fonts = new Dictionary<string, Font>();
         private readonly StringFormat _fmt = new StringFormat(StringFormat.GenericTypographic);
         private readonly StringFormat _center = new StringFormat(StringFormat.GenericTypographic);
+        // Last-frame debug values for the keepalive render log.
+        private PointF _dbgDrift;
+        private float _dbgLeft, _dbgTop;
 
         public ClockRenderer(Settings settings = null)
         {
@@ -93,6 +96,7 @@ namespace DriftClock
             float freeY = Math.Max(0f, b.Height - 2 * margin - layout.BlockHeight);
             float left = margin + (freeX - roomX) / 2f + roomX * Unit(drift.Clock.X);
             float top = margin + (freeY - roomY) / 2f + roomY * Unit(drift.Clock.Y);
+            _dbgDrift = drift.Clock; _dbgLeft = left; _dbgTop = top;
 
             var clockRect = new RectangleF(left, top, layout.BlockWidth, layout.BlockHeight);
 
@@ -156,6 +160,7 @@ namespace DriftClock
             float freeY = Math.Max(0f, b.Height - 2 * margin - layout.BlockHeight);
             float left = margin + (freeX - roomX) / 2f + roomX * Unit(drift.Clock.X);
             float top = margin + (freeY - roomY) / 2f + roomY * Unit(drift.Clock.Y);
+            _dbgDrift = drift.Clock; _dbgLeft = left; _dbgTop = top;
 
             var clockRect = new RectangleF(left, top, layout.BlockWidth, layout.BlockHeight);
 
@@ -440,9 +445,11 @@ namespace DriftClock
                         + " family=" + _clockFamily.Name
                         + " time='" + time + "'"
                         + " TimeSize=" + l.TimeSize.Width.ToString("F1") + "x" + l.TimeSize.Height.ToString("F1")
-                        + " digitW=" + (l.CardW / 1.35f).ToString("F1")
                         + " CardW=" + l.CardW.ToString("F1") + " CardH=" + l.CardH.ToString("F1")
                         + " gap=" + l.CardGap.ToString("F1") + " CardsWidth=" + l.CardsWidth.ToString("F1")
+                        + " block=" + l.BlockWidth.ToString("F0") + "x" + l.BlockHeight.ToString("F0")
+                        + " drift=" + _dbgDrift.X.ToString("F2") + "," + _dbgDrift.Y.ToString("F2")
+                        + " clockPos=" + _dbgLeft.ToString("F0") + "," + _dbgTop.ToString("F0")
                         + " screen=" + b.Width + "x" + b.Height
                         + Environment.NewLine;
                     System.IO.File.AppendAllText(System.IO.Path.Combine(
