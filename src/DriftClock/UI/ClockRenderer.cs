@@ -402,7 +402,8 @@ namespace DriftClock
 
             float maxWidth = b.Width - 2 * margin;
             // Bold weight — flip-clock digits are always heavy, matching the classic Solari look.
-            float px = Math.Min(b.Height * 0.22f, b.Width * 0.20f);
+            // Sized so the card row lands ~35% of screen height, like the reference clock.
+            float px = Math.Min(b.Height * 0.28f, b.Width * 0.24f);
             l.Big = GetFont(_clockFamily, px, FontStyle.Bold);
             l.TimeSize = Measure(g, time, l.Big);
             l.SufPx = px * 0.16f;

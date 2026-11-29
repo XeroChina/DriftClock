@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
@@ -8,9 +9,17 @@ namespace DriftClock
 {
     internal static class Program
     {
+        [DllImport("user32.dll")]
+        private static extern bool SetProcessDPIAware();
+
         [STAThread]
         private static void Main(string[] args)
         {
+            // Make the GDI coordinate space PHYSICAL before any window or Screen.Bounds call.
+            // Without this, Screen.Bounds reports physical pixels while the paint surface is DWM-virtualized
+            // (scaled by the display factor), so every layout metric rendered ~1.5x too large and drifted
+            // off-screen on high-DPI displays.
+            SetProcessDPIAware();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             RegisterCrashHandlers();
