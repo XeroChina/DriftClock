@@ -425,7 +425,9 @@ namespace DriftClock
             }
 
             float maxWidth = b.Width - 2 * margin;
-            float px = b.Height * 0.34f;
+            // Initial font: ~22% of shorter screen dimension. Caps out on 4K ultrawides so cards don't
+            // stretch edge-to-edge horizontally, and on tall portrait panels the cap keeps them roomy.
+            float px = Math.Min(b.Height * 0.22f, b.Width * 0.20f);
             l.Big = GetFont(_clockFamily, px);
             l.TimeSize = Measure(g, time, l.Big);
             l.SufPx = px * 0.16f;
