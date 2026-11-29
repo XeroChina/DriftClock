@@ -404,7 +404,7 @@ namespace DriftClock
             l.SufW = l.Suffix == null ? 0 : Measure(g, l.Suffix, GetFont(_textFamily, l.SufPx)).Width + l.SufPx * 0.4f;
 
             int digitCount = CountDigits(time);
-            ComputeCardMetrics(g, l, time, px, digitCount);
+            ComputeCardMetrics(g, ref l, time, px, digitCount);
             while (l.CardsWidth + l.SufW > maxWidth && px > 8)
             {
                 px *= 0.92f;
@@ -412,7 +412,7 @@ namespace DriftClock
                 l.TimeSize = Measure(g, time, l.Big);
                 l.SufPx = px * 0.16f;
                 l.SufW = l.Suffix == null ? 0 : Measure(g, l.Suffix, GetFont(_textFamily, l.SufPx)).Width + l.SufPx * 0.4f;
-                ComputeCardMetrics(g, l, time, px, digitCount);
+                ComputeCardMetrics(g, ref l, time, px, digitCount);
             }
 
             float datePx = Math.Max(b.Height * 0.04f, 10f);
@@ -461,8 +461,9 @@ namespace DriftClock
             return n;
         }
 
-        /// <summary>Card sizing: near-square tiles, digits filling ~3/4 of the card, small gaps.</summary>
-        private void ComputeCardMetrics(Graphics g, ClockLayout l, string time, float px, int digitCount)
+        /// <summary>Card sizing: near-square tiles, digits filling ~3/4 of the card, small gaps.
+        /// Takes the layout BY REF — ClockLayout is a struct, so by-value would mutate a throwaway copy.</summary>
+        private void ComputeCardMetrics(Graphics g, ref ClockLayout l, string time, float px, int digitCount)
         {
             // Defensive: if MeasureString returned empty (font/graphics glitch), fall back to px-derived metrics
             // so the layout stays sane instead of collapsing every digit onto one point.
