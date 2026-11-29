@@ -250,7 +250,7 @@ namespace DriftClock
                 if (i > 0) totalCardsWidth += cardGap;
             }
 
-            float rowLeft = left + (l.TimeSize.Width - totalCardsWidth) / 2f;
+            float rowLeft = left + (l.BlockWidth - totalCardsWidth) / 2f;
             float timeY = top;
 
             // ---- Animation math ----
@@ -511,7 +511,7 @@ namespace DriftClock
                 if (i > 0) totalCardsWidth += cardGap;
             }
 
-            float rowLeft = left + (l.TimeSize.Width - totalCardsWidth) / 2f;
+            float rowLeft = left + (l.BlockWidth - totalCardsWidth) / 2f;
             float timeY = top;
             float cursorX = rowLeft;
 
