@@ -109,7 +109,7 @@ namespace DriftClock
                 // We subtract a minute so old/new are guaranteed to differ on every launch.
                 _flipFromTime = now.AddMinutes(-1);
                 _lastMinuteSeen = now.Hour * 60 + now.Minute;
-                _timer.Interval = FlipTickMs;
+                if (_timer != null) _timer.Interval = FlipTickMs;  // guard: Tick() can run before _timer is created
             }
 
             int curMinute = now.Hour * 60 + now.Minute;
@@ -117,8 +117,8 @@ namespace DriftClock
             {
                 _flipActive = true;
                 _flipStart = now;
-                _flipFromTime = _now;
-                _timer.Interval = FlipTickMs;
+                _flipFromTime = now;          // use local 'now', not the stale _now field
+                if (_timer != null) _timer.Interval = FlipTickMs;
             }
             _lastMinuteSeen = curMinute;
 
