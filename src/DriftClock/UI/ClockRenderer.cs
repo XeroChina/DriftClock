@@ -429,6 +429,28 @@ namespace DriftClock
             l.Gap = l.CardH * 0.12f;
             l.BlockWidth = Math.Max(l.CardsWidth + l.SufW, l.DateSize.Width);
             l.BlockHeight = l.CardH + l.Gap + l.DateSize.Height;
+
+            // Automated-capture diagnostics: dump layout metrics so a broken render can be diagnosed
+            // from the crash-log-free capture path.
+            if (Environment.GetEnvironmentVariable("DRIFTCLOCK_KEEPALIVE") == "1")
+            {
+                try
+                {
+                    string line = "[" + DateTime.Now.ToString("HH:mm:ss.fff") + "] px=" + px.ToString("F1")
+                        + " family=" + _clockFamily.Name
+                        + " time='" + time + "'"
+                        + " TimeSize=" + l.TimeSize.Width.ToString("F1") + "x" + l.TimeSize.Height.ToString("F1")
+                        + " digitW=" + (l.CardW / 1.35f).ToString("F1")
+                        + " CardW=" + l.CardW.ToString("F1") + " CardH=" + l.CardH.ToString("F1")
+                        + " gap=" + l.CardGap.ToString("F1") + " CardsWidth=" + l.CardsWidth.ToString("F1")
+                        + " screen=" + b.Width + "x" + b.Height
+                        + Environment.NewLine;
+                    System.IO.File.AppendAllText(System.IO.Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                        "DriftClock", "render_debug.log"), line);
+                }
+                catch { }
+            }
             return l;
         }
 
@@ -442,9 +464,15 @@ namespace DriftClock
         /// <summary>Card sizing: near-square tiles, digits filling ~3/4 of the card, small gaps.</summary>
         private void ComputeCardMetrics(Graphics g, ClockLayout l, string time, float px, int digitCount)
         {
+            // Defensive: if MeasureString returned empty (font/graphics glitch), fall back to px-derived metrics
+            // so the layout stays sane instead of collapsing every digit onto one point.
+            if (l.TimeSize.Height <= 0f || float.IsNaN(l.TimeSize.Height))
+                l.TimeSize = new SizeF(px * 2.6f, px * 1.15f);
+
             float digitW = 0f;
             for (char d = '0'; d <= '9'; d++)
                 digitW = Math.Max(digitW, Measure(g, d.ToString(), l.Big).Width);
+            if (digitW <= 0f || float.IsNaN(digitW)) digitW = l.TimeSize.Height * 0.55f;
 
             l.CardH = l.TimeSize.Height * 1.02f;
             l.CardW = Math.Max(l.CardH * 0.70f, digitW * 1.35f);
