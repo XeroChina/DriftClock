@@ -322,6 +322,7 @@ namespace DriftClock
         /// <summary>Thin dark hinge line spanning the FULL card width, drawn over the digit.</summary>
         private static void DrawHinge(Graphics g, RectangleF cardRect, float hingeY, float hingeW)
         {
+            if (!RectValid(cardRect) || float.IsNaN(hingeY) || hingeW <= 0f) return;
             using (var pen = new Pen(Color.FromArgb(14, 14, 16), hingeW))
                 g.DrawLine(pen, cardRect.Left, hingeY, cardRect.Right, hingeY);
         }
@@ -329,6 +330,8 @@ namespace DriftClock
         /// <summary>Stroke-only rounded rect.</summary>
         private static void DrawRoundedBorder(Graphics g, Pen pen, RectangleF r, float radius)
         {
+            if (!RectValid(r)) return;
+            radius = Math.Max(0.5f, Math.Min(radius, Math.Min(r.Width, r.Height) / 2f));
             float d = radius * 2;
             using (var path = new GraphicsPath())
             {
@@ -683,8 +686,20 @@ namespace DriftClock
             return font;
         }
 
+        /// <summary>True when the rect is finite and usable for path building.</summary>
+        private static bool RectValid(RectangleF r)
+        {
+            return !float.IsNaN(r.X) && !float.IsNaN(r.Y)
+                && !float.IsNaN(r.Width) && !float.IsNaN(r.Height)
+                && !float.IsInfinity(r.X) && !float.IsInfinity(r.Y)
+                && r.Width > 0f && r.Height > 0f;
+        }
+
         private static void FillRounded(Graphics g, Brush brush, RectangleF r, float radius)
         {
+            if (!RectValid(r)) return;
+            // Clamp radius to half the shorter side — AddArc throws on out-of-range values.
+            radius = Math.Max(0.5f, Math.Min(radius, Math.Min(r.Width, r.Height) / 2f));
             float d = radius * 2;
             using (var path = new GraphicsPath())
             {
