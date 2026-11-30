@@ -115,7 +115,11 @@ namespace DriftClock
                 DateTime minute = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0);
                 lock (_gate)
                 {
-                    if (_composed == null || _composedMinute != minute || _composedVersion != _version)
+                    // Recompose not only on minute/version changes but also when the cached battery
+                    // reading is stale — otherwise the battery percent/charging flag only updates
+                    // once per calendar minute, which looks frozen on screen.
+                    bool batteryStale = _s.ShowBattery && (now - _batteryRead >= BatteryInterval || now < _batteryRead);
+                    if (_composed == null || _composedMinute != minute || _composedVersion != _version || batteryStale)
                     {
                         _composed = Compose(now);
                         _composedMinute = minute;

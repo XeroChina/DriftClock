@@ -188,17 +188,24 @@ namespace DriftClock
             float offsetY = (float)_drift.Clock.Y * ampY;
 
             // The captured image covers the whole virtual screen — pick out just the portion for *this*
-            // form's bounds, shifted by the drift offset, then STRETCH it to fill the entire client area.
-            // Stretching guarantees full coverage at any drift offset (no hard edge where the image ends);
-            // the heavy blur hides the distortion.
+            // form's bounds, shifted by the drift offset, then scale it UNIFORMLY ("cover" mode) so the
+            // desktop keeps its original aspect ratio. The uniform scale always covers the client (the
+            // overflow is cropped), and the heavy blur hides the crop.
             Rectangle virtualBounds = SystemInformation.VirtualScreen;
             Rectangle target = new Rectangle(_screen.Bounds.X + (int)offsetX, _screen.Bounds.Y + (int)offsetY,
                                              _screen.Bounds.Width, _screen.Bounds.Height);
             Rectangle source = Rectangle.Intersect(target, virtualBounds);
             if (source.IsEmpty) return;
 
+            float k = Math.Max(ClientRectangle.Width / (float)source.Width,
+                               ClientRectangle.Height / (float)source.Height);
+            int destW = (int)Math.Ceiling(source.Width * k);
+            int destH = (int)Math.Ceiling(source.Height * k);
+            var dest = new Rectangle((ClientRectangle.Width - destW) / 2,
+                                     (ClientRectangle.Height - destH) / 2, destW, destH);
+
             g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
-            g.DrawImage(bm, ClientRectangle, source, GraphicsUnit.Pixel);
+            g.DrawImage(bm, dest, source, GraphicsUnit.Pixel);
 
             // Darken overlay so the time digits stay readable — 0% = original desktop, 100% = pure black.
             int darken = Math.Max(0, Math.Min(100, _settings.BlurDarkenPercent));

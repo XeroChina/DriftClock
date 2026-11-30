@@ -103,7 +103,7 @@ namespace DriftClock
             PlaceIn(gBlur, _blurStrength, 30, 72, 300, 28);
             PlaceIn(gBlur, _blurStrengthValue, 340, 76, 60, 20);
             _blurStrength.Scroll += (s, e) => _blurStrengthValue.Text = _blurStrength.Value + "%";
-            LblIn(gBlur, "Darken overlay (higher = dimmer desktop)", 30, 112, 300);
+            LblIn(gBlur, "Desktop visibility (0 = pure black, higher = more desktop)", 30, 112, 340);
             _blurDarken.Minimum = 0;
             _blurDarken.Maximum = 100;
             _blurDarken.TickFrequency = 10; _blurDarken.TickStyle = TickStyle.None;
@@ -205,7 +205,8 @@ namespace DriftClock
                     ClockScalePercent = _size.Value,
                     UseBlurBackground = _blur.Checked,
                     BlurStrengthPercent = _blurStrength.Value,
-                    BlurDarkenPercent = _blurDarken.Value,
+                    // The slider shows desktop visibility; the setting stores its inverse (darken).
+                    BlurDarkenPercent = 100 - _blurDarken.Value,
                 };
                 return s;
             }
@@ -259,7 +260,7 @@ namespace DriftClock
             _blur.Checked = _settings.UseBlurBackground;
             _blurStrength.Value = Math.Max(10, Math.Min(100, _settings.BlurStrengthPercent));
             _blurStrengthValue.Text = _blurStrength.Value + "%";
-            _blurDarken.Value = Math.Max(0, Math.Min(100, _settings.BlurDarkenPercent));
+            _blurDarken.Value = 100 - Math.Max(0, Math.Min(100, _settings.BlurDarkenPercent));
             _blurDarkenValue.Text = _blurDarken.Value + "%";
             _blurStrength.Enabled = _blurDarken.Enabled = _blur.Checked;
             _blurStrengthValue.Enabled = _blurDarkenValue.Enabled = _blur.Checked;
@@ -377,7 +378,8 @@ namespace DriftClock
             _settings.ClockScalePercent = _size.Value;
             _settings.UseBlurBackground = _blur.Checked;
             _settings.BlurStrengthPercent = _blurStrength.Value;
-            _settings.BlurDarkenPercent = _blurDarken.Value;
+            // The slider shows desktop visibility; the setting stores its inverse (darken).
+            _settings.BlurDarkenPercent = 100 - _blurDarken.Value;
 
             try
             {
