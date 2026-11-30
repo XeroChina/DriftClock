@@ -248,11 +248,16 @@ namespace DriftClock
             float rowLeft = left + (l.BlockWidth - l.CardsWidth) / 2f;
             float rowTop = top;
 
-            // ---- Animation math: horizontal-hinge fold — width stays constant, each half-panel's
-            // content compresses vertically toward the hinge line (|cos θ|), darkest at edge-on (90°).
+            // ---- Animation math — flipclock-style leaf fall (the ClockLockScreen reference):
+            //   • 0..50%  top half: OLD digit folds DOWN into the hinge (cos θ); bottom half: OLD digit STATIC.
+            //   • 50%     the leaf passes edge-on at the hinge.
+            //   • 50..100% top half: NEW digit unfolds UP out of the hinge; bottom half: NEW digit unfolds
+            //     DOWN out of the hinge (sin phase) — like the falling leaf landing and flattening out.
             double angle = progress * Math.PI;
             float cosA = Math.Max(0f, (float)Math.Cos(angle));
-            float scaleY = Math.Max(0.02f, cosA);
+            float topScale = Math.Max(0.02f, cosA);
+            bool secondHalf = progress >= 0.5f;
+            float botScale = secondHalf ? Math.Max(0.02f, (float)Math.Sin((progress - 0.5f) * Math.PI)) : 1f;
 
             float cursorX = rowLeft;
             for (int j = 0; j < newDigits.Count; j++)
@@ -261,16 +266,18 @@ namespace DriftClock
                 // Digits align from the right (minutes/seconds), so a 9:05→10:05 rollover still maps cleanly.
                 int oldIdx = oldDigits.Count - (newDigits.Count - j);
                 char oldC = oldIdx >= 0 && oldIdx < oldDigits.Count ? oldDigits[oldIdx] : newC;
-                char showC = progress < 0.5f ? oldC : newC;
+                char topC = secondHalf ? newC : oldC;
+                char botC = secondHalf ? newC : oldC;
 
                 var cardRect = new RectangleF(cursorX, rowTop, cardW, cardH);
                 float hingeY = cardRect.Top + cardH / 2f;
 
                 DrawCard(g, cardRect, radius);
 
-                Color shaded = Gray(ColorToGray(color), Math.Max(0.15f, cosA));
-                DrawFlipPanel(g, cardRect, hingeY, scaleY, showC, l, shaded, true);
-                DrawFlipPanel(g, cardRect, hingeY, scaleY, showC, l, shaded, false);
+                Color topShade = Gray(ColorToGray(color), Math.Max(0.15f, cosA));
+                Color botShade = secondHalf ? Gray(ColorToGray(color), Math.Max(0.15f, botScale)) : color;
+                DrawFlipPanel(g, cardRect, hingeY, topScale, topC, l, topShade, true);
+                DrawFlipPanel(g, cardRect, hingeY, botScale, botC, l, botShade, false);
 
                 // Hinge line on top, spanning the FULL card width, crossing through the digit.
                 DrawHinge(g, cardRect, hingeY, hingeW);
@@ -431,8 +438,10 @@ namespace DriftClock
 
             float maxWidth = b.Width - 2 * margin;
             // Bold weight — flip-clock digits are always heavy, matching the classic Solari look.
-            // Sized so the card row lands ~35% of screen height, like the reference clock.
+            // Sized so the card row lands ~35% of screen height at 100%, then scaled by the user's
+            // display-size setting (50-150%).
             float px = Math.Min(b.Height * 0.28f, b.Width * 0.24f);
+            px *= Math.Max(50, Math.Min(150, s.ClockScalePercent)) / 100f;
             l.Big = GetFont(_clockFamily, px, FontStyle.Bold);
             l.TimeSize = Measure(g, time, l.Big);
             l.SufPx = px * 0.16f;

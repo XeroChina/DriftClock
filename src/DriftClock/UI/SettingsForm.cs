@@ -39,6 +39,8 @@ namespace DriftClock
         private readonly Label _maxBrightValue = new Label();
         private readonly DateTimePicker _nightFrom = new DateTimePicker(), _nightTo = new DateTimePicker();
         private readonly ComboBox _fontCombo = new ComboBox();
+        private readonly TrackBar _size = new TrackBar();
+        private readonly Label _sizeValue = new Label();
         private readonly Button _ok = new Button(), _cancel = new Button(), _preview = new Button();
         private readonly float _scale;
         private PreviewOverlay _previewOverlay;
@@ -63,101 +65,110 @@ namespace DriftClock
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(S(424), S(760));
+            AutoScroll = true;
+            var area = Screen.FromControl(this).WorkingArea;
+            ClientSize = new Size(S(424), Math.Min(S(972), area.Height - S(24)));
 
-            Add(Lbl("Location (for weather and sunset/sunrise)", 12, 10, 398));
-            Place(_search, 12, 32, 290, 24);
-            Place(_searchBtn, 310, 31, 100, 26);
+            // ---- Location & weather ----
+            var gLoc = Grp("Location & weather", 12, 8, 400, 284);
+            Add(LblIn(gLoc, "Location (for weather and sunset/sunrise)", 10, 20, 378));
+            PlaceIn(gLoc, _search, 10, 42, 282, 24);
+            PlaceIn(gLoc, _searchBtn, 298, 41, 96, 26);
             _searchBtn.Text = "Search";
             _searchBtn.Click += (s, e) => RunSearch();
             _search.Enter += (s, e) => AcceptButton = _searchBtn;
             _search.Leave += (s, e) => AcceptButton = _ok;
-            Place(_results, 12, 64, 398, 72);
+            PlaceIn(gLoc, _results, 10, 72, 378, 72);
             _results.SelectedIndexChanged += (s, e) => PickResult();
-            Place(_chosen, 12, 142, 330, 20);
-            Place(_clear, 346, 138, 64, 24);
+            PlaceIn(gLoc, _chosen, 10, 150, 320, 20);
+            PlaceIn(gLoc, _clear, 322, 146, 64, 24);
             _clear.Text = "Clear";
             _clear.Click += (s, e) => { _locName = null; _lat = _lon = null; ShowChosen(); };
-
-            Check(_weather, "Show weather", 12, 172);
-            Check(_battery, "Show battery (if any)", 220, 172);
-            Check(_month, "Show month calendar", 12, 196);
-            Check(_12h, "12-hour clock", 220, 196);
-            Check(_events, "Show calendar events", 12, 220);
-            Check(_fahrenheit, "Fahrenheit (°F)", 220, 220);
+            CheckIn(gLoc, _weather, "Show weather", 10, 178);
+            CheckIn(gLoc, _fahrenheit, "Fahrenheit (°F)", 200, 178);
+            CheckIn(gLoc, _events, "Show calendar events", 10, 202);
             _events.CheckedChanged += (s, e) => _ical.Enabled = _events.Checked;
+            Add(LblIn(gLoc, "Calendar link (private iCal / webcal address)", 10, 230, 378));
+            PlaceIn(gLoc, _ical, 10, 250, 378, 24);
 
-            Add(Lbl("Calendar link (private iCal / webcal address)", 12, 252, 398));
-            Place(_ical, 12, 272, 398, 24);
+            // ---- Clock display ----
+            var gClock = Grp("Clock display", 12, 300, 400, 200);
+            CheckIn(gClock, _battery, "Show battery (if any)", 10, 18);
+            CheckIn(gClock, _12h, "12-hour clock", 200, 18);
+            CheckIn(gClock, _month, "Show month calendar", 10, 42);
+            Add(LblIn(gClock, "Clock font (bundled)", 10, 74, 200));
+            _fontCombo.DropDownStyle = ComboBoxStyle.DropDownList;
+            foreach (string name in FontLoader.BundledFamilies) _fontCombo.Items.Add(name);
+            PlaceIn(gClock, _fontCombo, 10, 96, 378, 24);
+            Add(LblIn(gClock, "Clock size", 10, 130, 200));
+            _size.Minimum = 50;
+            _size.Maximum = 150;
+            _size.TickFrequency = 10;
+            PlaceIn(gClock, _size, 10, 152, 330, 32);
+            PlaceIn(gClock, _sizeValue, 348, 158, 44, 20);
+            _size.Scroll += (s, e) => _sizeValue.Text = _size.Value + "%";
 
-            Add(Lbl("Anti burn-in protection (OLED)", 12, 306, 300));
+            // ---- Burn-in protection ----
+            var gBurn = Grp("Anti burn-in protection (OLED)", 12, 508, 400, 236);
             _burnIn.DropDownStyle = ComboBoxStyle.DropDownList;
             foreach (string name in BurnIn.LevelNames) _burnIn.Items.Add(name);
-            Place(_burnIn, 12, 328, 160, 24);
-            _burnInHint.Left = S(180);
-            _burnInHint.Top = S(332);
-            _burnInHint.Width = S(230);
-            _burnInHint.Height = S(20);
+            PlaceIn(gBurn, _burnIn, 10, 22, 160, 24);
+            _burnInHint.SetBounds(S(178), S(26), S(214), S(20));
             _burnInHint.AutoSize = false;
-            Controls.Add(_burnInHint);
+            gBurn.Controls.Add(_burnInHint);
             _burnIn.SelectedIndexChanged += (s, e) => UpdateBurnInHint();
-
-            Add(Lbl("Maximum clock brightness", 12, 364, 200));
+            Add(LblIn(gBurn, "Maximum clock brightness", 10, 56, 200));
             _maxBright.Minimum = 20;
             _maxBright.Maximum = 100;
             _maxBright.TickFrequency = 10;
-            Place(_maxBright, 12, 386, 340, 40);
-            Place(_maxBrightValue, 360, 392, 50, 20);
+            PlaceIn(gBurn, _maxBright, 10, 78, 330, 32);
+            PlaceIn(gBurn, _maxBrightValue, 348, 84, 44, 20);
             _maxBright.Scroll += (s, e) => _maxBrightValue.Text = _maxBright.Value + "%";
-
-            Add(Lbl("Brightness at night", 12, 438, 200));
+            Add(LblIn(gBurn, "Brightness at night", 10, 118, 200));
             _night.Minimum = 10;
             _night.Maximum = 100;
             _night.TickFrequency = 10;
-            Place(_night, 12, 460, 340, 40);
-            Place(_nightValue, 360, 466, 50, 20);
+            PlaceIn(gBurn, _night, 10, 140, 330, 32);
+            PlaceIn(gBurn, _nightValue, 348, 146, 44, 20);
             _night.Scroll += (s, e) => _nightValue.Text = _night.Value + "%";
-
-            Check(_blur, "Blur desktop behind clock (captured when saver starts)", 12, 486);
-            _blur.CheckedChanged += (s, e) => { _blurStrength.Enabled = _blurDarken.Enabled = _blur.Checked; _blurStrengthValue.Enabled = _blurDarkenValue.Enabled = _blur.Checked; };
-            Add(Lbl("Blur strength", 32, 508, 200));
-            _blurStrength.Minimum = 10;
-            _blurStrength.Maximum = 100;
-            _blurStrength.TickFrequency = 10;
-            Place(_blurStrength, 32, 528, 320, 40);
-            Place(_blurStrengthValue, 360, 534, 50, 20);
-            _blurStrength.Scroll += (s, e) => _blurStrengthValue.Text = _blurStrength.Value + "%";
-            Add(Lbl("Darken overlay (higher = dimmer desktop)", 32, 564, 260));
-            _blurDarken.Minimum = 0;
-            _blurDarken.Maximum = 100;
-            _blurDarken.TickFrequency = 10;
-            Place(_blurDarken, 32, 584, 320, 40);
-            Place(_blurDarkenValue, 360, 590, 50, 20);
-            _blurDarken.Scroll += (s, e) => _blurDarkenValue.Text = _blurDarken.Value + "%";
-
-            Add(Lbl("Clock font", 12, 622, 200));
-            _fontCombo.DropDownStyle = ComboBoxStyle.DropDownList;
-            foreach (string name in FontLoader.AvailableFamilies) _fontCombo.Items.Add(name);
-            Place(_fontCombo, 12, 644, 398, 24);
-
-            Add(Lbl("Night hours when sunrise/sunset isn't available:", 12, 682, 398));
+            Add(LblIn(gBurn, "Night hours when sunrise/sunset isn't available", 10, 180, 378));
             foreach (var p in new[] { _nightFrom, _nightTo })
             {
                 p.Format = DateTimePickerFormat.Custom;
                 p.CustomFormat = "HH:mm";
                 p.ShowUpDown = true;
             }
-            Place(_nightFrom, 12, 704, 70, 24);
-            Add(Lbl("to", 92, 708, 28));
-            Place(_nightTo, 124, 704, 70, 24);
+            PlaceIn(gBurn, _nightFrom, 10, 202, 70, 24);
+            Add(LblIn(gBurn, "to", 88, 206, 24));
+            PlaceIn(gBurn, _nightTo, 116, 202, 70, 24);
 
-            Place(_ok, 254, 736, 75, 28);
+            // ---- Blur background ----
+            var gBlur = Grp("Blur background", 12, 752, 400, 168);
+            CheckIn(gBlur, _blur, "Blur desktop behind clock (captured when saver starts)", 10, 18, 378);
+            _blur.CheckedChanged += (s, e) => { _blurStrength.Enabled = _blurDarken.Enabled = _blur.Checked; _blurStrengthValue.Enabled = _blurDarkenValue.Enabled = _blur.Checked; };
+            Add(LblIn(gBlur, "Blur strength", 30, 46, 200));
+            _blurStrength.Minimum = 10;
+            _blurStrength.Maximum = 100;
+            _blurStrength.TickFrequency = 10;
+            PlaceIn(gBlur, _blurStrength, 30, 68, 310, 32);
+            PlaceIn(gBlur, _blurStrengthValue, 348, 74, 44, 20);
+            _blurStrength.Scroll += (s, e) => _blurStrengthValue.Text = _blurStrength.Value + "%";
+            Add(LblIn(gBlur, "Darken overlay (higher = dimmer desktop)", 30, 106, 300));
+            _blurDarken.Minimum = 0;
+            _blurDarken.Maximum = 100;
+            _blurDarken.TickFrequency = 10;
+            PlaceIn(gBlur, _blurDarken, 30, 128, 310, 32);
+            PlaceIn(gBlur, _blurDarkenValue, 348, 134, 44, 20);
+            _blurDarken.Scroll += (s, e) => _blurDarkenValue.Text = _blurDarken.Value + "%";
+
+            // ---- Buttons ----
+            Place(_ok, 254, 932, 75, 28);
             _ok.Text = "OK";
             _ok.Click += (s, e) => Save();
-            Place(_cancel, 335, 736, 75, 28);
+            Place(_cancel, 335, 932, 75, 28);
             _cancel.Text = "Cancel";
             _cancel.DialogResult = DialogResult.Cancel;
-            Place(_preview, 12, 736, 110, 28);
+            Place(_preview, 12, 932, 110, 28);
             _preview.Text = "Preview overlay";
             _preview.Click += (s, e) => TogglePreview();
             AcceptButton = _ok;
@@ -190,6 +201,7 @@ namespace DriftClock
                     ManualNightStart = _nightFrom.Value.TimeOfDay,
                     ManualNightEnd = _nightTo.Value.TimeOfDay,
                     ClockFontFamily = (string)_fontCombo.SelectedItem,
+                    ClockScalePercent = _size.Value,
                     UseBlurBackground = _blur.Checked,
                     BlurStrengthPercent = _blurStrength.Value,
                     BlurDarkenPercent = _blurDarken.Value,
@@ -250,6 +262,8 @@ namespace DriftClock
             _blurDarkenValue.Text = _blurDarken.Value + "%";
             _blurStrength.Enabled = _blurDarken.Enabled = _blur.Checked;
             _blurStrengthValue.Enabled = _blurDarkenValue.Enabled = _blur.Checked;
+            _size.Value = Math.Max(50, Math.Min(150, _settings.ClockScalePercent));
+            _sizeValue.Text = _size.Value + "%";
             PickFont(_settings.ClockFontFamily);
             ShowChosen();
         }
@@ -359,6 +373,7 @@ namespace DriftClock
             _settings.ManualNightStart = _nightFrom.Value.TimeOfDay;
             _settings.ManualNightEnd = _nightTo.Value.TimeOfDay;
             _settings.ClockFontFamily = (string)_fontCombo.SelectedItem;
+            _settings.ClockScalePercent = _size.Value;
             _settings.UseBlurBackground = _blur.Checked;
             _settings.BlurStrengthPercent = _blurStrength.Value;
             _settings.BlurDarkenPercent = _blurDarken.Value;
@@ -385,20 +400,38 @@ namespace DriftClock
             Controls.Add(c);
         }
 
+        private GroupBox Grp(string text, int x, int y, int w, int h)
+        {
+            var g = new GroupBox { Text = text, AutoSize = false };
+            g.SetBounds(S(x), S(y), S(w), S(h));
+            Controls.Add(g);
+            return g;
+        }
+
+        private void PlaceIn(Control parent, Control c, int x, int y, int w, int h)
+        {
+            c.SetBounds(S(x), S(y), S(w), S(h));
+            parent.Controls.Add(c);
+        }
+
+        private Label LblIn(Control parent, string text, int x, int y, int w)
+        {
+            var l = new Label { Text = text, AutoSize = false };
+            l.SetBounds(S(x), S(y), S(w), S(20));
+            parent.Controls.Add(l);
+            return l;
+        }
+
+        private void CheckIn(Control parent, CheckBox c, string text, int x, int y, int w = 190)
+        {
+            c.Text = text;
+            c.SetBounds(S(x), S(y), S(w), S(22));
+            parent.Controls.Add(c);
+        }
+
         private int S(int value)
         {
             return (int)Math.Round(value * _scale);
-        }
-
-        private Label Lbl(string text, int x, int y, int w)
-        {
-            return new Label { Text = text, Left = S(x), Top = S(y), Width = S(w), Height = S(20), AutoSize = false };
-        }
-
-        private void Check(CheckBox c, string text, int x, int y)
-        {
-            c.Text = text;
-            Place(c, x, y, 190, 22);
         }
     }
 }

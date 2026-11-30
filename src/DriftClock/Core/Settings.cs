@@ -25,6 +25,7 @@ namespace DriftClock
         public TimeSpan ManualNightStart { get; set; }
         public TimeSpan ManualNightEnd { get; set; }
         public string ClockFontFamily { get; set; }
+        public int ClockScalePercent { get; set; }      // 50-150, scales the clock/cards relative to the screen
         public bool UseBlurBackground { get; set; }
         public int BlurStrengthPercent { get; set; }   // 1-30, captured at saver start
         public int BlurDarkenPercent { get; set; }      // 0-100, 100 = pure black on top
@@ -39,6 +40,7 @@ namespace DriftClock
             ManualNightStart = TimeSpan.FromHours(23);
             ManualNightEnd = TimeSpan.FromHours(7);
             ClockFontFamily = "Bebas Neue";
+            ClockScalePercent = 100;
             UseBlurBackground = true;
             BlurStrengthPercent = 40;   // mapped down to a concrete radius at capture time
             BlurDarkenPercent = 70;     // 70% black overlay on the blurred desktop
@@ -83,6 +85,8 @@ namespace DriftClock
             s.ManualNightEnd = Time(kv, "ManualNightEnd", s.ManualNightEnd);
             if (kv.TryGetValue("ClockFontFamily", out v) && !string.IsNullOrWhiteSpace(v))
                 s.ClockFontFamily = v;
+            if (kv.TryGetValue("ClockScalePercent", out v) && int.TryParse(v, NumberStyles.Integer, Inv, out n))
+                s.ClockScalePercent = Math.Max(50, Math.Min(150, n));
             s.UseBlurBackground = Bool(kv, "UseBlurBackground", s.UseBlurBackground);
             if (kv.TryGetValue("BlurStrengthPercent", out v) && int.TryParse(v, NumberStyles.Integer, Inv, out n))
                 s.BlurStrengthPercent = Math.Max(1, Math.Min(100, n));
@@ -120,6 +124,7 @@ namespace DriftClock
             sb.AppendLine("ManualNightEnd=" + ManualNightEnd.ToString(@"hh\:mm", Inv));
             if (!string.IsNullOrWhiteSpace(ClockFontFamily))
                 sb.AppendLine("ClockFontFamily=" + ClockFontFamily.Replace("\r", " ").Replace("\n", " "));
+            sb.AppendLine("ClockScalePercent=" + Math.Max(50, Math.Min(150, ClockScalePercent)).ToString(Inv));
             sb.AppendLine("UseBlurBackground=" + UseBlurBackground);
             sb.AppendLine("BlurStrengthPercent=" + Math.Max(1, Math.Min(100, BlurStrengthPercent)).ToString(Inv));
             sb.AppendLine("BlurDarkenPercent=" + Math.Max(0, Math.Min(100, BlurDarkenPercent)).ToString(Inv));
