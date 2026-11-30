@@ -10,8 +10,9 @@ using System.Linq;
 namespace DriftClock
 {
     /// <summary>
-    /// Loads bundled SIL-OFL fonts from embedded resources using the GDI32 AddFontMemResourceEx API
-    /// (.NET Framework 4.8 does not have PrivateFontCollection.AddFontMemory which was added in .NET 6).
+    /// Loads bundled SIL-OFL fonts from embedded resources. Uses PrivateFontCollection.AddMemoryFont
+    /// (available since .NET Framework 1.1 — the earlier "not on net48" note was wrong) so we hold real
+    /// FontFamily objects, plus the GDI32 AddFontMemResourceEx registration for classic GDI text APIs.
     /// Falls back to a system font if a requested family is not available.
     /// </summary>
     public static class FontLoader
@@ -19,9 +20,12 @@ namespace DriftClock
         [DllImport("gdi32.dll", SetLastError = true)]
         private static extern IntPtr AddFontMemResourceEx(IntPtr pbFont, uint cbFont, IntPtr pdv, [In] ref uint pcFonts);
 
-        private static readonly HashSet<string> _loaded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        private static readonly List<FontFamily> _embedded = new List<FontFamily>();
-        private static readonly List<IntPtr> _handles = new List<IntPtr>();
+        private static readonly PrivateFontCollection _collection = new PrivateFontCollection();
+        // Memory fonts must stay valid for the lifetime of the collection — keep the pinned buffers forever.
+        private static readonly List<GCHandle> _pins = new List<GCHandle>();
+        private static readonly Dictionary<string, FontFamily> _byName =
+            new Dictionary<string, FontFamily>(StringComparer.OrdinalIgnoreCase);
+        private static bool _loaded;
         private static readonly object _lock = new object();
 
         /// <summary>
@@ -65,17 +69,15 @@ namespace DriftClock
 
         private static void EnsureLoaded()
         {
-            if (_loaded.Count > 0) return;
+            if (_loaded) return;
             lock (_lock)
             {
-                if (_loaded.Count > 0) return;
+                if (_loaded) return;
                 Assembly asm = Assembly.GetExecutingAssembly();
                 foreach (string name in asm.GetManifestResourceNames())
                 {
                     if (!name.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase)
                         && !name.EndsWith(".otf", StringComparison.OrdinalIgnoreCase)) continue;
-                    string friendly = Path.GetFileNameWithoutExtension(name);
-                    if (_loaded.Contains(friendly)) continue;
                     try
                     {
                         using (Stream stream = asm.GetManifestResourceStream(name))
@@ -85,21 +87,25 @@ namespace DriftClock
                             var bytes = new byte[len];
                             stream.Read(bytes, 0, len);
 
-                            // Pin the byte array so AddFontMemResourceEx can read it safely across calls.
                             var handle = GCHandle.Alloc(bytes, GCHandleType.Pinned);
-                            try
+                            IntPtr ptr = handle.AddrOfPinnedObject();
+
+                            // PrivateFontCollection hands us the FontFamily directly — no name lookup needed.
+                            int before = _collection.Families.Length;
+                            _collection.AddMemoryFont(ptr, len);
+
+                            // AddMemoryFont requires the buffer to stay valid for the collection's lifetime,
+                            // and AddFontMemResourceEx makes the face visible to classic GDI too.
+                            _pins.Add(handle);
+                            uint numFonts = 0;
+                            AddFontMemResourceEx(ptr, (uint)len, IntPtr.Zero, ref numFonts);
+
+                            if (_collection.Families.Length > before)
                             {
-                                uint numFonts = 0;
-                                IntPtr hFont = AddFontMemResourceEx(handle.AddrOfPinnedObject(), (uint)len, IntPtr.Zero, ref numFonts);
-                                if (hFont != IntPtr.Zero && numFonts > 0)
-                                {
-                                    _handles.Add(hFont);
-                                    _loaded.Add(friendly);
-                                }
-                            }
-                            finally
-                            {
-                                handle.Free();
+                                FontFamily family = _collection.Families[_collection.Families.Length - 1];
+                                string friendly = Path.GetFileNameWithoutExtension(name);
+                                _byName[friendly] = family;
+                                _byName[family.Name] = family;   // the TTF's internal name as well
                             }
                         }
                     }
@@ -108,6 +114,7 @@ namespace DriftClock
                         // A single bad font should not take down the whole saver.
                     }
                 }
+                _loaded = true;
             }
         }
 
@@ -115,17 +122,19 @@ namespace DriftClock
         {
             EnsureLoaded();
 
-            // 1. exact match (font is now registered with GDI, FontFamily ctor should find it)
+            // 1. exact match against the memory-loaded bundled families
             if (!string.IsNullOrEmpty(preferred))
             {
-                FontFamily found = TryCreate(preferred);
+                FontFamily f;
+                if (_byName.TryGetValue(preferred, out f)) return f;
+                FontFamily found = TryCreate(preferred);   // installed system font
                 if (found != null) return found;
             }
             // 2. bundled defaults
             foreach (string name in BundledFamilies)
             {
-                FontFamily found = TryCreate(name);
-                if (found != null) return found;
+                FontFamily f;
+                if (_byName.TryGetValue(name, out f)) return f;
             }
             // 3. system fallback
             foreach (string name in SystemFallback)
