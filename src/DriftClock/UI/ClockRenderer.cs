@@ -242,18 +242,17 @@ namespace DriftClock
             foreach (char c in oldTime) if (c != ':') oldDigits.Add(c);
 
             float cardW = l.CardW, cardH = l.CardH, cardGap = l.CardGap;
-            float panelH = cardH / 2f;
             float radius = cardH * 0.055f;
             float hingeW = Math.Max(2f, cardH * 0.018f);
 
             float rowLeft = left + (l.BlockWidth - l.CardsWidth) / 2f;
             float rowTop = top;
 
-            // ---- Animation math: rotation around the hinge, |cos θ| horizontal squeeze, cos θ shading ----
+            // ---- Animation math: horizontal-hinge fold — width stays constant, each half-panel's
+            // content compresses vertically toward the hinge line (|cos θ|), darkest at edge-on (90°).
             double angle = progress * Math.PI;
             float cosA = Math.Max(0f, (float)Math.Cos(angle));
-            float scaleX = Math.Max(0.02f, Math.Abs((float)Math.Cos(angle)));
-            float panelHCosA = panelH * 0.5f * cosA;
+            float scaleY = Math.Max(0.02f, cosA);
 
             float cursorX = rowLeft;
             for (int j = 0; j < newDigits.Count; j++)
@@ -270,8 +269,8 @@ namespace DriftClock
                 DrawCard(g, cardRect, radius);
 
                 Color shaded = Gray(ColorToGray(color), Math.Max(0.15f, cosA));
-                DrawFlipPanel(g, cardRect, hingeY - panelHCosA, scaleX, showC, l, shaded, true);
-                DrawFlipPanel(g, cardRect, hingeY + panelHCosA, scaleX, showC, l, shaded, false);
+                DrawFlipPanel(g, cardRect, hingeY, scaleY, showC, l, shaded, true);
+                DrawFlipPanel(g, cardRect, hingeY, scaleY, showC, l, shaded, false);
 
                 // Hinge line on top, spanning the FULL card width, crossing through the digit.
                 DrawHinge(g, cardRect, hingeY, hingeW);
@@ -292,10 +291,12 @@ namespace DriftClock
         }
 
         /// <summary>
-        /// One half-panel of a flipping card: the digit is centered in the card, squeezed horizontally
-        /// by |cos θ| and shifted vertically to simulate rotation around the hinge.
+        /// One half-panel of a flipping card. The panel FOLDS around the horizontal hinge like a real
+        /// Solari leaf: full width is preserved, the content compresses VERTICALLY toward the hinge
+        /// (scaleY = |cos θ|, anchored at the hinge line), going edge-on at 90° and unfolding with the
+        /// new digit afterwards.
         /// </summary>
-        private void DrawFlipPanel(Graphics g, RectangleF cardRect, float visualCY, float scaleX, char ch,
+        private void DrawFlipPanel(Graphics g, RectangleF cardRect, float hingeY, float scaleY, char ch,
                                    ClockLayout l, Color color, bool top)
         {
             float panelH = cardRect.Height / 2f;
@@ -304,10 +305,10 @@ namespace DriftClock
             {
                 var os = g.Save();
                 g.SetClip(clip, CombineMode.Replace);
-                float cx = cardRect.Left + cardRect.Width / 2f;
-                g.TranslateTransform(cx, visualCY);
-                g.ScaleTransform(scaleX, 1f);
-                g.TranslateTransform(-cx, -visualCY);
+                // y' = hingeY + (y - hingeY) * scaleY — compress the half-panel toward the hinge line.
+                g.TranslateTransform(0f, hingeY);
+                g.ScaleTransform(1f, scaleY);
+                g.TranslateTransform(0f, -hingeY);
                 using (var br = new SolidBrush(color))
                     DrawDigit(g, ch, l.Big, cardRect, br, l.Px);
                 g.Restore(os);
