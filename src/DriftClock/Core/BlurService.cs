@@ -201,43 +201,45 @@ namespace DriftClock
             }
         }
 
+        /// <summary>The mini desktop screen occupies this fraction of the panel; the rest stays black.</summary>
+        private const float TunnelScale = 0.75f;
+
         /// <summary>
-        /// Draws the blurred desktop bitmap for one screen: picks the drifted source region,
-        /// scales it uniformly ("cover" mode — aspect ratio preserved, overflow cropped under
-        /// the blur), then applies the black darken overlay. 0% darken = pure black background.
+        /// Draws the blurred desktop as a "distant screen in a tunnel": the whole desktop is scaled
+        /// down to <see cref="TunnelScale"/> of the panel and shown in full (aspect preserved, nothing
+        /// cropped), floating inside a pure black border. The mini screen roams within that border with
+        /// the drift vector, so the picture keeps moving across the panel. The darken overlay dims only
+        /// the mini screen: 0% = full desktop brightness, 100% = pure black everywhere.
         /// Shared by SaverForm and PreviewOverlay so both render identically.
         /// </summary>
-        public static void DrawCovered(Graphics g, Bitmap bm, Rectangle screenBounds, Rectangle client,
-                                       float driftX, float driftY, int darkenPercent)
+        public static void DrawBackground(Graphics g, Bitmap bm, Rectangle screenBounds, Rectangle client,
+                                          float driftX, float driftY, int darkenPercent)
         {
             if (bm == null || bm.Width <= 0) return;
 
-            float ampX = client.Width * 0.3f;
-            float ampY = client.Height * 0.3f;
-            float offsetX = driftX * ampX;
-            float offsetY = driftY * ampY;
+            int destW = (int)(client.Width * TunnelScale);
+            int destH = (int)(client.Height * TunnelScale);
+            // Half the border is the roam range: drift -1..1 sweeps the mini screen edge to edge.
+            float borderX = (client.Width - destW) / 2f;
+            float borderY = (client.Height - destH) / 2f;
+            var dest = new Rectangle((int)(borderX + driftX * borderX),
+                                     (int)(borderY + driftY * borderY), destW, destH);
 
+            // The portion of the captured desktop this screen shows — same aspect as dest, no distortion.
             Rectangle virtualBounds = SystemInformation.VirtualScreen;
-            Rectangle target = new Rectangle(screenBounds.X + (int)offsetX, screenBounds.Y + (int)offsetY,
-                                             screenBounds.Width, screenBounds.Height);
-            Rectangle source = Rectangle.Intersect(target, virtualBounds);
+            Rectangle source = Rectangle.Intersect(screenBounds, virtualBounds);
             if (source.IsEmpty) return;
-
-            float k = Math.Max(client.Width / (float)source.Width,
-                               client.Height / (float)source.Height);
-            int destW = (int)Math.Ceiling(source.Width * k);
-            int destH = (int)Math.Ceiling(source.Height * k);
-            var dest = new Rectangle((client.Width - destW) / 2,
-                                     (client.Height - destH) / 2, destW, destH);
+            var srcRel = new Rectangle(source.X - virtualBounds.X, source.Y - virtualBounds.Y,
+                                       source.Width, source.Height);
 
             g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
-            g.DrawImage(bm, dest, source, GraphicsUnit.Pixel);
+            g.DrawImage(bm, dest, srcRel, GraphicsUnit.Pixel);
 
             int darken = Math.Max(0, Math.Min(100, darkenPercent));
             if (darken > 0)
             {
                 using (var brush = new SolidBrush(Color.FromArgb(darken * 255 / 100, Color.Black)))
-                    g.FillRectangle(brush, client);
+                    g.FillRectangle(brush, dest);
             }
         }
     }

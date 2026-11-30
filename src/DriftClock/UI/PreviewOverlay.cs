@@ -156,8 +156,8 @@ namespace DriftClock
             Settings s = _ownerForm.CurrentSettings;
             if (_blurred != null)
             {
-                BlurService.DrawCovered(e.Graphics, _blurred, _screenBounds, ClientRectangle,
-                                        (float)_drift.Clock.X, (float)_drift.Clock.Y, s.BlurDarkenPercent);
+                BlurService.DrawBackground(e.Graphics, _blurred, _screenBounds, ClientRectangle,
+                                           (float)_drift.Clock.X, (float)_drift.Clock.Y, s.BlurDarkenPercent);
             }
             if (_flipActive)
             {

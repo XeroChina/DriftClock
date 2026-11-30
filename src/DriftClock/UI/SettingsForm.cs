@@ -66,7 +66,7 @@ namespace DriftClock
             StartPosition = FormStartPosition.CenterScreen;
             AutoScroll = true;
             var area = Screen.FromControl(this).WorkingArea;
-            ClientSize = new Size(S(860), Math.Min(S(600), area.Height - S(24)));
+            ClientSize = new Size(S(860), Math.Min(S(528), area.Height - S(24)));
 
             // Two-column layout — left: location/weather + blur; right: clock display + burn-in.
             // ---- Location & weather (left top) ----
@@ -158,13 +158,13 @@ namespace DriftClock
             PlaceIn(gBurn, _nightTo, 116, 206, 70, 24);
 
             // ---- Buttons ----
-            Place(_ok, 692, 560, 75, 28);
+            Place(_ok, 692, 488, 75, 28);
             _ok.Text = "OK";
             _ok.Click += (s, e) => Save();
-            Place(_cancel, 773, 560, 75, 28);
+            Place(_cancel, 773, 488, 75, 28);
             _cancel.Text = "Cancel";
             _cancel.DialogResult = DialogResult.Cancel;
-            Place(_preview, 12, 560, 110, 28);
+            Place(_preview, 12, 488, 110, 28);
             _preview.Text = "Preview overlay";
             _preview.Click += (s, e) => TogglePreview();
             AcceptButton = _ok;

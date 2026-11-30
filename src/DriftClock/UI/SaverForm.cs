@@ -177,8 +177,8 @@ namespace DriftClock
         /// </summary>
         private void DrawBlurredBackground(Graphics g)
         {
-            BlurService.DrawCovered(g, _blurredDesktop, _screen.Bounds, ClientRectangle,
-                                    (float)_drift.Clock.X, (float)_drift.Clock.Y, _settings.BlurDarkenPercent);
+            BlurService.DrawBackground(g, _blurredDesktop, _screen.Bounds, ClientRectangle,
+                                       (float)_drift.Clock.X, (float)_drift.Clock.Y, _settings.BlurDarkenPercent);
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)
