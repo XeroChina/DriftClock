@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Security.Cryptography;
 using System.Text;
 
 namespace DriftClock
@@ -17,8 +16,6 @@ namespace DriftClock
         public bool ShowWeather { get; set; }
         public bool ShowBattery { get; set; }
         public bool ShowMonthGrid { get; set; }
-        public bool ShowEvents { get; set; }
-        public string ICalUrl { get; set; }
         public int NightBrightnessPercent { get; set; }
         public int MaxBrightnessPercent { get; set; }
         public int BurnInLevel { get; set; }
@@ -73,7 +70,6 @@ namespace DriftClock
             s.ShowWeather = Bool(kv, "ShowWeather", s.ShowWeather);
             s.ShowBattery = Bool(kv, "ShowBattery", s.ShowBattery);
             s.ShowMonthGrid = Bool(kv, "ShowMonthGrid", s.ShowMonthGrid);
-            s.ShowEvents = Bool(kv, "ShowEvents", s.ShowEvents);
             int n;
             if (kv.TryGetValue("NightBrightnessPercent", out v) && int.TryParse(v, NumberStyles.Integer, Inv, out n))
                 s.NightBrightnessPercent = Math.Max(10, Math.Min(100, n));
@@ -92,15 +88,6 @@ namespace DriftClock
                 s.BlurStrengthPercent = Math.Max(1, Math.Min(100, n));
             if (kv.TryGetValue("BlurDarkenPercent", out v) && int.TryParse(v, NumberStyles.Integer, Inv, out n))
                 s.BlurDarkenPercent = Math.Max(0, Math.Min(100, n));
-            if (kv.TryGetValue("ICalUrlProtected", out v) && !string.IsNullOrEmpty(v))
-            {
-                try
-                {
-                    s.ICalUrl = Encoding.UTF8.GetString(
-                        ProtectedData.Unprotect(Convert.FromBase64String(v), null, DataProtectionScope.CurrentUser));
-                }
-                catch { s.ICalUrl = null; }
-            }
             return s;
         }
 
@@ -116,7 +103,6 @@ namespace DriftClock
             sb.AppendLine("ShowWeather=" + ShowWeather);
             sb.AppendLine("ShowBattery=" + ShowBattery);
             sb.AppendLine("ShowMonthGrid=" + ShowMonthGrid);
-            sb.AppendLine("ShowEvents=" + ShowEvents);
             sb.AppendLine("NightBrightnessPercent=" + Math.Max(10, Math.Min(100, NightBrightnessPercent)).ToString(Inv));
             sb.AppendLine("MaxBrightnessPercent=" + Math.Max(20, Math.Min(100, MaxBrightnessPercent)).ToString(Inv));
             sb.AppendLine("BurnInLevel=" + Math.Max(BurnIn.Off, Math.Min(BurnIn.High, BurnInLevel)).ToString(Inv));
@@ -128,11 +114,6 @@ namespace DriftClock
             sb.AppendLine("UseBlurBackground=" + UseBlurBackground);
             sb.AppendLine("BlurStrengthPercent=" + Math.Max(1, Math.Min(100, BlurStrengthPercent)).ToString(Inv));
             sb.AppendLine("BlurDarkenPercent=" + Math.Max(0, Math.Min(100, BlurDarkenPercent)).ToString(Inv));
-            if (!string.IsNullOrWhiteSpace(ICalUrl))
-            {
-                byte[] enc = ProtectedData.Protect(Encoding.UTF8.GetBytes(ICalUrl.Trim()), null, DataProtectionScope.CurrentUser);
-                sb.AppendLine("ICalUrlProtected=" + Convert.ToBase64String(enc));
-            }
             File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
         }
 

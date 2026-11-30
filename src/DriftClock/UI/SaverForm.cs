@@ -177,43 +177,8 @@ namespace DriftClock
         /// </summary>
         private void DrawBlurredBackground(Graphics g)
         {
-            Bitmap bm = _blurredDesktop;
-            if (bm == null || bm.Width <= 0) return;
-
-            // Offset proportional to drift, scaled up from the normalized [-1, 1] range. A drift amplitude of
-            // ~half the screen width keeps the background visibly moving without scrolling past the edges.
-            float ampX = ClientSize.Width * 0.3f;
-            float ampY = ClientSize.Height * 0.3f;
-            float offsetX = (float)_drift.Clock.X * ampX;
-            float offsetY = (float)_drift.Clock.Y * ampY;
-
-            // The captured image covers the whole virtual screen — pick out just the portion for *this*
-            // form's bounds, shifted by the drift offset, then scale it UNIFORMLY ("cover" mode) so the
-            // desktop keeps its original aspect ratio. The uniform scale always covers the client (the
-            // overflow is cropped), and the heavy blur hides the crop.
-            Rectangle virtualBounds = SystemInformation.VirtualScreen;
-            Rectangle target = new Rectangle(_screen.Bounds.X + (int)offsetX, _screen.Bounds.Y + (int)offsetY,
-                                             _screen.Bounds.Width, _screen.Bounds.Height);
-            Rectangle source = Rectangle.Intersect(target, virtualBounds);
-            if (source.IsEmpty) return;
-
-            float k = Math.Max(ClientRectangle.Width / (float)source.Width,
-                               ClientRectangle.Height / (float)source.Height);
-            int destW = (int)Math.Ceiling(source.Width * k);
-            int destH = (int)Math.Ceiling(source.Height * k);
-            var dest = new Rectangle((ClientRectangle.Width - destW) / 2,
-                                     (ClientRectangle.Height - destH) / 2, destW, destH);
-
-            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
-            g.DrawImage(bm, dest, source, GraphicsUnit.Pixel);
-
-            // Darken overlay so the time digits stay readable — 0% = original desktop, 100% = pure black.
-            int darken = Math.Max(0, Math.Min(100, _settings.BlurDarkenPercent));
-            if (darken > 0)
-            {
-                using (var brush = new SolidBrush(Color.FromArgb(darken * 255 / 100, Color.Black)))
-                    g.FillRectangle(brush, ClientRectangle);
-            }
+            BlurService.DrawCovered(g, _blurredDesktop, _screen.Bounds, ClientRectangle,
+                                    (float)_drift.Clock.X, (float)_drift.Clock.Y, _settings.BlurDarkenPercent);
         }
 
         protected override void OnPaintBackground(PaintEventArgs e)

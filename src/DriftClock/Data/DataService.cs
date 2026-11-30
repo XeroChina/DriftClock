@@ -14,27 +14,22 @@ namespace DriftClock
         public WeatherInfo Weather;          // null = hide
         public int? BatteryPercent;          // null = no battery / hidden
         public bool Charging;
-        public List<EventLine> Events;       // null = hide
         public bool IsNight;
     }
 
     public sealed class DataService : IDisposable
     {
         private static readonly TimeSpan WeatherMaxAge = TimeSpan.FromHours(3);
-        private static readonly TimeSpan CalendarMaxAge = TimeSpan.FromHours(24);
         private static readonly TimeSpan BatteryInterval = TimeSpan.FromSeconds(60);
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
         private readonly Settings _s;
         private readonly string _dir;
         private readonly Func<double, double, bool, WeatherInfo> _fetchWeather;
-        private readonly Func<string, string> _fetchText;
         private readonly Func<DateTime> _clock;
         private readonly object _gate = new object();
 
         private WeatherInfo _weather;
-        private List<CalEvent> _calendar;
-        private DateTime _calendarFetched;
         private int _version;
         private ScreenState _composed;
         private DateTime _composedMinute;
@@ -42,7 +37,7 @@ namespace DriftClock
         private int? _battery;
         private bool _charging;
         private DateTime _batteryRead = DateTime.MinValue;
-        private System.Threading.Timer _weatherTimer, _calendarTimer;
+        private System.Threading.Timer _weatherTimer;
 
         public static string DefaultCacheDir
         {
@@ -53,52 +48,29 @@ namespace DriftClock
         }
 
         public DataService(Settings s)
-            : this(s, DefaultCacheDir, Weather.Fetch, Weather.HttpGet, () => DateTime.Now)
+            : this(s, DefaultCacheDir, Weather.Fetch, () => DateTime.Now)
         {
-        }
-
-        /// <summary>Identifies which calendar link a cached copy belongs to, without storing the secret link itself.</summary>
-        public static string CacheKey(string url)
-        {
-            using (var sha = System.Security.Cryptography.SHA256.Create())
-            {
-                byte[] hash = sha.ComputeHash(Encoding.UTF8.GetBytes(ICal.NormalizeUrl(url) ?? ""));
-                return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
-            }
-        }
-
-        /// <summary>Removes the cached private calendar (and the key naming its link). Safe if nothing is cached.</summary>
-        public static void DeleteCalendarCache(string dir)
-        {
-            foreach (string name in new[] { "calendar.ics", "calendar.key" })
-            {
-                try { File.Delete(Path.Combine(dir, name)); } catch { }
-            }
         }
 
         public DataService(Settings s, string cacheDir, Func<double, double, bool, WeatherInfo> fetchWeather,
-                           Func<string, string> fetchText, Func<DateTime> clock)
+                           Func<DateTime> clock)
         {
             _s = s;
             _dir = cacheDir;
             _fetchWeather = fetchWeather;
-            _fetchText = fetchText;
             _clock = clock;
             LoadWeatherCache();
-            LoadCalendarCache();
         }
 
         public void Start()
         {
             Stop();
             _weatherTimer = new System.Threading.Timer(_ => RefreshWeather(), null, 0, (int)TimeSpan.FromMinutes(30).TotalMilliseconds);
-            _calendarTimer = new System.Threading.Timer(_ => RefreshCalendar(), null, 0, (int)TimeSpan.FromMinutes(15).TotalMilliseconds);
         }
 
         public void Stop()
         {
             if (_weatherTimer != null) { _weatherTimer.Dispose(); _weatherTimer = null; }
-            if (_calendarTimer != null) { _calendarTimer.Dispose(); _calendarTimer = null; }
         }
 
         public void Dispose()
@@ -143,35 +115,10 @@ namespace DriftClock
             catch { /* offline or malformed: keep whatever we have */ }
         }
 
-        public void RefreshCalendar()
-        {
-            try
-            {
-                if (!_s.ShowEvents || !ICal.IsSecureUrl(_s.ICalUrl)) return;
-                string text = _fetchText(ICal.NormalizeUrl(_s.ICalUrl));
-                if (string.IsNullOrEmpty(text)) return;
-                List<CalEvent> events = ICal.Parse(text, TimeZoneInfo.Local);
-                DateTime now = _clock();
-                lock (_gate) { _calendar = events; _calendarFetched = now; _version++; }
-                try
-                {
-                    Directory.CreateDirectory(_dir);
-                    string path = Path.Combine(_dir, "calendar.ics");
-                    File.WriteAllText(path, text, new UTF8Encoding(false));
-                    File.SetLastWriteTime(path, now);
-                    File.WriteAllText(Path.Combine(_dir, "calendar.key"), CacheKey(_s.ICalUrl), new UTF8Encoding(false));
-                }
-                catch { }
-            }
-            catch { }
-        }
-
         public ScreenState Compose(DateTime nowLocal)
         {
             WeatherInfo w;
-            List<CalEvent> cal;
-            DateTime calFetched;
-            lock (_gate) { w = _weather; cal = _calendar; calFetched = _calendarFetched; }
+            lock (_gate) { w = _weather; }
 
             DateTime? rise = null, set = null;
             if (w != null && w.SunriseLocal.HasValue && w.SunsetLocal.HasValue &&
@@ -188,9 +135,6 @@ namespace DriftClock
 
             if (_s.ShowWeather && w != null && nowLocal.ToUniversalTime() - w.FetchedUtc <= WeatherMaxAge)
                 st.Weather = w;
-
-            if (_s.ShowEvents && cal != null && nowLocal - calFetched <= CalendarMaxAge)
-                st.Events = EventSelector.Select(cal, nowLocal, _s.Use12Hour, CultureInfo.CurrentCulture);
 
             if (_s.ShowBattery)
             {
@@ -280,28 +224,6 @@ namespace DriftClock
                 _weather = w;
             }
             catch { _weather = null; }
-        }
-
-        private void LoadCalendarCache()
-        {
-            try
-            {
-                string path = Path.Combine(_dir, "calendar.ics");
-                if (!File.Exists(path)) return;
-
-                // The cache holds private events: keep it only while it belongs to the link currently configured.
-                string keyPath = Path.Combine(_dir, "calendar.key");
-                bool belongsToCurrentLink = _s.ShowEvents && ICal.IsSecureUrl(_s.ICalUrl) && File.Exists(keyPath)
-                    && File.ReadAllText(keyPath).Trim() == CacheKey(_s.ICalUrl);
-                if (!belongsToCurrentLink)
-                {
-                    DeleteCalendarCache(_dir);
-                    return;
-                }
-                _calendar = ICal.Parse(File.ReadAllText(path), TimeZoneInfo.Local);
-                _calendarFetched = File.GetLastWriteTime(path);
-            }
-            catch { _calendar = null; }
         }
     }
 }

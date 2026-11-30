@@ -25,6 +25,9 @@ namespace DriftClock
         private DriftSample _drift;
         private string _key;
         private string _rendererFontFamily;  // track when the clock font changes so we rebuild
+        private Bitmap _blurred;             // captured desktop, recaptured when blur settings change
+        private string _blurKey;             // "use|strength" — recapture trigger
+        private Rectangle _screenBounds;
 
         // Flip state
         private const int FlipDurationMs = 500;
@@ -68,8 +71,24 @@ namespace DriftClock
         {
             base.OnShown(e);
             Bounds = Screen.FromControl(_ownerForm).Bounds;
+            _screenBounds = Screen.FromControl(_ownerForm).Bounds;
+            RefreshBlur(_ownerForm.CurrentSettings);
             Tick();
             _timer.Start();
+        }
+
+        /// <summary>Recaptures the blurred desktop when the toggle or strength changes.</summary>
+        private void RefreshBlur(Settings s)
+        {
+            string key = s.UseBlurBackground + "|" + s.BlurStrengthPercent;
+            if (key == _blurKey) return;
+            _blurKey = key;
+            Bitmap old = _blurred;
+            _blurred = s.UseBlurBackground
+                ? BlurService.CaptureAndBlur(Math.Max(1, Math.Min(30, s.BlurStrengthPercent / 3 + 3)), downsample: 4)
+                : null;
+            if (old != null) old.Dispose();
+            _key = null;  // force repaint
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -80,8 +99,11 @@ namespace DriftClock
 
         private void Tick()
         {
+            Settings s = _ownerForm.CurrentSettings;
+            RefreshBlur(s);
+
             // Rebuild the renderer if the font family changed — it's resolved once at construction.
-            string currentFont = _ownerForm.CurrentSettings.ClockFontFamily;
+            string currentFont = s.ClockFontFamily;
             if (!string.Equals(currentFont, _rendererFontFamily, StringComparison.OrdinalIgnoreCase))
             {
                 _renderer.Dispose();
@@ -120,6 +142,8 @@ namespace DriftClock
             else
             {
                 string key = _renderer.RenderKey(now, state, drift);
+                if (_blurred != null)
+                    key += "|BD:" + Math.Round(drift.Clock.X, 3) + "," + Math.Round(drift.Clock.Y, 3);
                 if (key == _key) return;
                 _key = key;
                 Invalidate();
@@ -130,6 +154,11 @@ namespace DriftClock
         {
             e.Graphics.Clear(Color.Black);
             Settings s = _ownerForm.CurrentSettings;
+            if (_blurred != null)
+            {
+                BlurService.DrawCovered(e.Graphics, _blurred, _screenBounds, ClientRectangle,
+                                        (float)_drift.Clock.X, (float)_drift.Clock.Y, s.BlurDarkenPercent);
+            }
             if (_flipActive)
             {
                 float progress = Math.Max(0f, Math.Min(1f, (float)(_now - _flipStart).TotalMilliseconds / FlipDurationMs));
@@ -149,6 +178,7 @@ namespace DriftClock
             {
                 _timer.Dispose();
                 _renderer.Dispose();
+                if (_blurred != null) { _blurred.Dispose(); _blurred = null; }
                 // Don't Stop() the shared DataService — the owner form owns its lifetime.
             }
             base.Dispose(disposing);

@@ -67,8 +67,6 @@ namespace DriftClock
                 sb.Append("|W").Append(Math.Round(st.Weather.CurrentTemp)).Append(',').Append(st.Weather.WeatherCode)
                   .Append(',').Append(Math.Round(st.Weather.High)).Append(',').Append(st.Weather.Low);
             if (st.BatteryPercent.HasValue) sb.Append("|B").Append(st.BatteryPercent.Value).Append(st.Charging ? "+" : "-");
-            if (st.Events != null)
-                foreach (EventLine e in st.Events) sb.Append("|E").Append(e.Text);
             return sb.ToString();
         }
 
@@ -118,13 +116,6 @@ namespace DriftClock
                 float y = margin + bandY * Unit(drift.TopRight.Y);
                 float k = Fade(BatteryBounds(g, right, y, ep, st), clockRect);
                 DrawBattery(g, right, y, ep, st, Gray(ExtraGray, f * k));
-            }
-            if (st.Events != null && st.Events.Count > 0)
-            {
-                float x = margin + bandX * Unit(drift.BottomLeft.X);
-                float bottom = b.Bottom - margin - bandY * Unit(drift.BottomLeft.Y);
-                float k = Fade(EventsBounds(g, x, bottom, ep, st.Events), clockRect);
-                DrawEvents(g, x, bottom, ep, st.Events, Gray(ExtraGray, f * k));
             }
             if (s.ShowMonthGrid)
             {
@@ -182,13 +173,6 @@ namespace DriftClock
                 float y = margin + bandY * Unit(drift.TopRight.Y);
                 float k = Fade(BatteryBounds(g, right, y, ep, st), clockRect);
                 DrawBattery(g, right, y, ep, st, Gray(ExtraGray, f * k));
-            }
-            if (st.Events != null && st.Events.Count > 0)
-            {
-                float x = margin + bandX * Unit(drift.BottomLeft.X);
-                float bottom = b.Bottom - margin - bandY * Unit(drift.BottomLeft.Y);
-                float k = Fade(EventsBounds(g, x, bottom, ep, st.Events), clockRect);
-                DrawEvents(g, x, bottom, ep, st.Events, Gray(ExtraGray, f * k));
             }
             if (s.ShowMonthGrid)
             {
@@ -645,28 +629,6 @@ namespace DriftClock
                 if (st.Charging) g.DrawString(bolt, sym, br, x, y, _fmt);
                 g.DrawString(body, text, br, x + bw, y, _fmt);
             }
-        }
-
-        private RectangleF EventsBounds(Graphics g, float x, float bottom, float ep, List<EventLine> events)
-        {
-            Font text = GetFont(_textFamily, ep);
-            float lineH = ep * 1.5f;
-            float w = 0f;
-            foreach (EventLine e in events) w = Math.Max(w, Measure(g, e.Text, text).Width);
-            return new RectangleF(x, bottom - events.Count * lineH, w, events.Count * lineH);
-        }
-
-        private void DrawEvents(Graphics g, float x, float bottom, float ep, List<EventLine> events, Color c)
-        {
-            Font text = GetFont(_textFamily, ep);
-            float lineH = ep * 1.5f;
-            float y = bottom - events.Count * lineH;
-            using (var br = new SolidBrush(c))
-                foreach (EventLine e in events)
-                {
-                    g.DrawString(e.Text, text, br, x, y, _fmt);
-                    y += lineH;
-                }
         }
 
         private struct MonthLayout

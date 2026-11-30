@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
@@ -13,12 +12,12 @@ namespace DriftClock.Tests
 
         private static Settings AllOn()
         {
-            return new Settings { ShowWeather = true, ShowBattery = true, ShowMonthGrid = true, ShowEvents = true, LocationName = "Milan" };
+            return new Settings { ShowWeather = true, ShowBattery = true, ShowMonthGrid = true, LocationName = "Milan" };
         }
 
         private static Settings AllOff()
         {
-            return new Settings { ShowWeather = false, ShowBattery = false, ShowMonthGrid = false, ShowEvents = false };
+            return new Settings { ShowWeather = false, ShowBattery = false, ShowMonthGrid = false };
         }
 
         private static ScreenState Full(bool night = false)
@@ -28,7 +27,6 @@ namespace DriftClock.Tests
                 Weather = new WeatherInfo { CurrentTemp = 12.3, WeatherCode = 3, High = 14, Low = 8, FetchedUtc = DateTime.UtcNow },
                 BatteryPercent = 78,
                 Charging = true,
-                Events = new List<EventLine> { new EventLine { Text = "16:00 Design review" }, new EventLine { Text = "18:30 Gym" } },
                 IsNight = night
             };
         }
@@ -108,7 +106,6 @@ namespace DriftClock.Tests
             var px = Render(1920, 1080, AllOn(), Full(), new DriftSample());
             Assert.True(Lit(px, 1920, new Rectangle(0, 0, 600, 200)), "weather");
             Assert.True(Lit(px, 1920, new Rectangle(1320, 0, 600, 200)), "battery");
-            Assert.True(Lit(px, 1920, new Rectangle(0, 880, 600, 200)), "events");
             Assert.True(Lit(px, 1920, new Rectangle(1320, 780, 600, 300)), "month grid");
         }
 

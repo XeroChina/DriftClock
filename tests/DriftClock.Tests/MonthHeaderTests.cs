@@ -14,7 +14,7 @@ namespace DriftClock.Tests
         /// <summary>Horizontal [min,max] of lit pixels for each vertical band of consecutive lit rows in the bottom-right area.</summary>
         private static List<int[]> Bands()
         {
-            var s = new Settings { ShowWeather = false, ShowBattery = false, ShowMonthGrid = true, ShowEvents = false };
+            var s = new Settings { ShowWeather = false, ShowBattery = false, ShowMonthGrid = true };
             byte[] px;
             using (var bmp = new Bitmap(W, H, PixelFormat.Format32bppArgb))
             using (var g = Graphics.FromImage(bmp))

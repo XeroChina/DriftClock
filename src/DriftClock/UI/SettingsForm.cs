@@ -24,13 +24,12 @@ namespace DriftClock
         private readonly Label _chosen = new Label();
         private readonly Button _clear = new Button();
         private readonly CheckBox _weather = new CheckBox(), _battery = new CheckBox(), _month = new CheckBox(),
-                                  _events = new CheckBox(), _12h = new CheckBox(), _fahrenheit = new CheckBox(),
+                                  _12h = new CheckBox(), _fahrenheit = new CheckBox(),
                                   _blur = new CheckBox();
         private readonly TrackBar _blurStrength = new TrackBar();
         private readonly Label _blurStrengthValue = new Label();
         private readonly TrackBar _blurDarken = new TrackBar();
         private readonly Label _blurDarkenValue = new Label();
-        private readonly TextBox _ical = new TextBox();
         private readonly TrackBar _night = new TrackBar();
         private readonly Label _nightValue = new Label();
         private readonly ComboBox _burnIn = new ComboBox();
@@ -71,7 +70,7 @@ namespace DriftClock
 
             // Two-column layout — left: location/weather + blur; right: clock display + burn-in.
             // ---- Location & weather (left top) ----
-            var gLoc = Grp("Location & weather", 12, 8, 420, 360);
+            var gLoc = Grp("Location & weather", 12, 8, 420, 280);
             LblIn(gLoc, "Location (for weather and sunset/sunrise)", 10, 22, 380);
             PlaceIn(gLoc, _search, 10, 46, 322, 24);
             PlaceIn(gLoc, _searchBtn, 340, 45, 70, 26);
@@ -87,13 +86,9 @@ namespace DriftClock
             _clear.Click += (s, e) => { _locName = null; _lat = _lon = null; ShowChosen(); };
             CheckIn(gLoc, _weather, "Show weather", 10, 246);
             CheckIn(gLoc, _fahrenheit, "Fahrenheit (°F)", 216, 246);
-            CheckIn(gLoc, _events, "Show calendar events", 10, 270);
-            _events.CheckedChanged += (s, e) => _ical.Enabled = _events.Checked;
-            LblIn(gLoc, "Calendar link (private iCal / webcal address)", 10, 300, 380);
-            PlaceIn(gLoc, _ical, 10, 322, 400, 24);
 
             // ---- Blur background (left bottom) ----
-            var gBlur = Grp("Blur background", 12, 376, 420, 176);
+            var gBlur = Grp("Blur background", 12, 296, 420, 176);
             CheckIn(gBlur, _blur, "Blur desktop behind clock (captured when saver starts)", 10, 20, 400);
             _blur.CheckedChanged += (s, e) => { _blurStrength.Enabled = _blurDarken.Enabled = _blur.Checked; _blurStrengthValue.Enabled = _blurDarkenValue.Enabled = _blur.Checked; };
             LblIn(gBlur, "Blur strength", 30, 50, 200);
@@ -194,8 +189,6 @@ namespace DriftClock
                     ShowWeather = _weather.Checked,
                     ShowBattery = _battery.Checked,
                     ShowMonthGrid = _month.Checked,
-                    ShowEvents = _events.Checked,
-                    ICalUrl = _ical.Text.Trim().Length == 0 ? null : _ical.Text.Trim(),
                     NightBrightnessPercent = _night.Value,
                     MaxBrightnessPercent = _maxBright.Value,
                     BurnInLevel = Math.Max(BurnIn.Off, Math.Min(BurnIn.High, _burnIn.SelectedIndex)),
@@ -244,11 +237,8 @@ namespace DriftClock
             _weather.Checked = _settings.ShowWeather;
             _battery.Checked = _settings.ShowBattery;
             _month.Checked = _settings.ShowMonthGrid;
-            _events.Checked = _settings.ShowEvents;
             _12h.Checked = _settings.Use12Hour;
             _fahrenheit.Checked = _settings.UseFahrenheit;
-            _ical.Text = _settings.ICalUrl ?? "";
-            _ical.Enabled = _events.Checked;
             _burnIn.SelectedIndex = Math.Max(BurnIn.Off, Math.Min(BurnIn.High, _settings.BurnInLevel));
             UpdateBurnInHint();
             _maxBright.Value = Math.Max(20, Math.Min(100, _settings.MaxBrightnessPercent));
@@ -344,31 +334,14 @@ namespace DriftClock
 
         private void Save()
         {
-            string url = _ical.Text.Trim();
-            if (_events.Checked && url.Length > 0 && !ICal.IsSecureUrl(url))
-            {
-                MessageBox.Show(this,
-                    "The calendar link must start with https:// or webcal://.\n" +
-                    "Plain http:// links are not accepted because the link is a secret and would be sent unencrypted.",
-                    "DriftClock", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-
-            // The cached calendar holds private events: drop it now if the link changed or events were turned off.
-            string newUrl = url.Length == 0 ? null : url;
-            bool linkChanged = ICal.NormalizeUrl(_settings.ICalUrl) != ICal.NormalizeUrl(newUrl);
-            if (linkChanged || !_events.Checked) DataService.DeleteCalendarCache(DataService.DefaultCacheDir);
-
             _settings.LocationName = _locName;
             _settings.Latitude = _lat;
             _settings.Longitude = _lon;
             _settings.ShowWeather = _weather.Checked;
             _settings.ShowBattery = _battery.Checked;
             _settings.ShowMonthGrid = _month.Checked;
-            _settings.ShowEvents = _events.Checked;
             _settings.Use12Hour = _12h.Checked;
             _settings.UseFahrenheit = _fahrenheit.Checked;
-            _settings.ICalUrl = url.Length == 0 ? null : url;
             _settings.NightBrightnessPercent = _night.Value;
             _settings.MaxBrightnessPercent = _maxBright.Value;
             _settings.BurnInLevel = Math.Max(BurnIn.Off, Math.Min(BurnIn.High, _burnIn.SelectedIndex));

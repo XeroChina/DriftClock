@@ -30,23 +30,19 @@ namespace DriftClock.Tests
             };
         }
 
-        private DataService Make(Settings s, Func<double, double, bool, WeatherInfo> w = null, Func<string, string> t = null)
+        private DataService Make(Settings s, Func<double, double, bool, WeatherInfo> w = null)
         {
-            return new DataService(s, _dir, w ?? ((a, b, c) => null), t ?? (u => null), () => _now);
+            return new DataService(s, _dir, w ?? ((a, b, c) => null), () => _now);
         }
 
         [Fact]
         public void No_data_and_failing_fetchers_degrade_silently()
         {
             var s = Located();
-            s.ShowEvents = true;
-            s.ICalUrl = "https://x/y.ics";
-            var svc = Make(s, (a, b, c) => { throw new Exception("boom"); }, u => { throw new Exception("boom"); });
+            var svc = Make(s, (a, b, c) => { throw new Exception("boom"); });
             svc.RefreshWeather();
-            svc.RefreshCalendar();
             var st = svc.Compose(new DateTime(2026, 11, 10, 2, 0, 0));
             Assert.Null(st.Weather);
-            Assert.Null(st.Events);
             Assert.True(st.IsNight); // manual 23:00-07:00
         }
 
@@ -101,120 +97,6 @@ namespace DriftClock.Tests
             var svc = Make(new Settings(), (a, b, c) => { calls++; return null; });
             svc.RefreshWeather();
             Assert.Equal(0, calls);
-        }
-
-        [Fact]
-        public void Events_come_from_fetched_calendar()
-        {
-            var s = new Settings { ShowEvents = true, ICalUrl = "webcal://x/y.ics" };
-            string requested = null;
-            string ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261110T200000\r\nSUMMARY:Dinner\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-            var svc = Make(s, null, u => { requested = u; return ics; });
-            svc.RefreshCalendar();
-            Assert.Equal("https://x/y.ics", requested);
-            var lines = svc.Compose(_now).Events;
-            Assert.Single(lines);
-            Assert.EndsWith("Dinner", lines[0].Text);
-        }
-
-        [Fact]
-        public void Events_off_means_no_calendar_fetch()
-        {
-            int calls = 0;
-            var s = new Settings { ShowEvents = false, ICalUrl = "https://x/y.ics" };
-            var svc = Make(s, null, u => { calls++; return "x"; });
-            svc.RefreshCalendar();
-            Assert.Equal(0, calls);
-            Assert.Null(svc.Compose(_now).Events);
-        }
-
-        [Fact]
-        public void Calendar_cache_older_than_a_day_is_hidden()
-        {
-            Directory.CreateDirectory(_dir);
-            string path = Path.Combine(_dir, "calendar.ics");
-            File.WriteAllText(path, "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261110T200000\r\nSUMMARY:Dinner\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
-            var s = new Settings { ShowEvents = true, ICalUrl = "https://x/y.ics" };
-            File.WriteAllText(Path.Combine(_dir, "calendar.key"), DataService.CacheKey(s.ICalUrl));
-
-            File.SetLastWriteTime(path, _now.AddHours(-25));
-            Assert.Null(Make(s).Compose(_now).Events);
-
-            File.SetLastWriteTime(path, _now.AddHours(-1));
-            Assert.Single(Make(s).Compose(_now).Events);
-        }
-
-        private const string OneEventIcs =
-            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261110T200000\r\nSUMMARY:Dinner\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
-
-        private string SeedCache(string url)
-        {
-            Directory.CreateDirectory(_dir);
-            string ics = Path.Combine(_dir, "calendar.ics");
-            File.WriteAllText(ics, OneEventIcs);
-            File.WriteAllText(Path.Combine(_dir, "calendar.key"), DataService.CacheKey(url));
-            File.SetLastWriteTime(ics, _now.AddMinutes(-5));
-            return ics;
-        }
-
-        [Fact]
-        public void Http_calendar_url_is_never_fetched()
-        {
-            int calls = 0;
-            var s = new Settings { ShowEvents = true, ICalUrl = "http://x/y.ics" };
-            var svc = Make(s, null, u => { calls++; return OneEventIcs; });
-            svc.RefreshCalendar();
-            Assert.Equal(0, calls);
-            Assert.Null(svc.Compose(_now).Events);
-        }
-
-        [Fact]
-        public void Fetched_calendar_survives_a_restart_for_the_same_url()
-        {
-            var s = new Settings { ShowEvents = true, ICalUrl = "https://x/y.ics" };
-            Make(s, null, u => OneEventIcs).RefreshCalendar();
-            Assert.Single(Make(s).Compose(_now).Events); // offline restart uses the cache
-        }
-
-        [Fact]
-        public void Cache_for_a_different_url_is_deleted_and_not_shown()
-        {
-            string ics = SeedCache("https://old/secret.ics");
-            var s = new Settings { ShowEvents = true, ICalUrl = "https://new/other.ics" };
-            Assert.Null(Make(s).Compose(_now).Events);
-            Assert.False(File.Exists(ics));
-            Assert.False(File.Exists(Path.Combine(_dir, "calendar.key")));
-        }
-
-        [Theory]
-        [InlineData(false, "https://x/y.ics")]
-        [InlineData(true, null)]
-        [InlineData(true, "  ")]
-        public void Cache_is_deleted_when_events_are_off_or_the_link_is_removed(bool showEvents, string url)
-        {
-            string ics = SeedCache("https://x/y.ics");
-            var s = new Settings { ShowEvents = showEvents, ICalUrl = url };
-            Make(s);
-            Assert.False(File.Exists(ics));
-        }
-
-        [Fact]
-        public void Cache_key_does_not_contain_the_url()
-        {
-            string key = DataService.CacheKey("https://calendar.example/private/secret-token.ics");
-            Assert.DoesNotContain("secret", key);
-            Assert.Equal(key, DataService.CacheKey(" webcal://calendar.example/private/secret-token.ics "));
-            Assert.NotEqual(key, DataService.CacheKey("https://calendar.example/private/other.ics"));
-        }
-
-        [Fact]
-        public void DeleteCalendarCache_removes_both_files()
-        {
-            string ics = SeedCache("https://x/y.ics");
-            DataService.DeleteCalendarCache(_dir);
-            Assert.False(File.Exists(ics));
-            Assert.False(File.Exists(Path.Combine(_dir, "calendar.key")));
-            DataService.DeleteCalendarCache(_dir); // already gone: no throw
         }
 
         [Fact]

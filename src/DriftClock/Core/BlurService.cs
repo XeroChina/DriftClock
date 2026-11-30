@@ -200,5 +200,45 @@ namespace DriftClock
                 _bmp.UnlockBits(Data);
             }
         }
+
+        /// <summary>
+        /// Draws the blurred desktop bitmap for one screen: picks the drifted source region,
+        /// scales it uniformly ("cover" mode — aspect ratio preserved, overflow cropped under
+        /// the blur), then applies the black darken overlay. 0% darken = pure black background.
+        /// Shared by SaverForm and PreviewOverlay so both render identically.
+        /// </summary>
+        public static void DrawCovered(Graphics g, Bitmap bm, Rectangle screenBounds, Rectangle client,
+                                       float driftX, float driftY, int darkenPercent)
+        {
+            if (bm == null || bm.Width <= 0) return;
+
+            float ampX = client.Width * 0.3f;
+            float ampY = client.Height * 0.3f;
+            float offsetX = driftX * ampX;
+            float offsetY = driftY * ampY;
+
+            Rectangle virtualBounds = SystemInformation.VirtualScreen;
+            Rectangle target = new Rectangle(screenBounds.X + (int)offsetX, screenBounds.Y + (int)offsetY,
+                                             screenBounds.Width, screenBounds.Height);
+            Rectangle source = Rectangle.Intersect(target, virtualBounds);
+            if (source.IsEmpty) return;
+
+            float k = Math.Max(client.Width / (float)source.Width,
+                               client.Height / (float)source.Height);
+            int destW = (int)Math.Ceiling(source.Width * k);
+            int destH = (int)Math.Ceiling(source.Height * k);
+            var dest = new Rectangle((client.Width - destW) / 2,
+                                     (client.Height - destH) / 2, destW, destH);
+
+            g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.Bilinear;
+            g.DrawImage(bm, dest, source, GraphicsUnit.Pixel);
+
+            int darken = Math.Max(0, Math.Min(100, darkenPercent));
+            if (darken > 0)
+            {
+                using (var brush = new SolidBrush(Color.FromArgb(darken * 255 / 100, Color.Black)))
+                    g.FillRectangle(brush, client);
+            }
+        }
     }
 }
