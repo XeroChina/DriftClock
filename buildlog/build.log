@@ -1,0 +1,49 @@
+  Determining projects to restore...
+  Restored D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj (in 3.84 sec).
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(74,82): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(74,82): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(91,87): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(91,87): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(99,63): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(99,63): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(103,54): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(103,54): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(120,66): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(120,66): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(127,62): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(127,62): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(134,90): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(134,90): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(142,44): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(142,44): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(149,55): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(149,55): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(156,83): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(156,83): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+
+Build FAILED.
+
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(74,82): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(74,82): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(91,87): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(91,87): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(99,63): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(99,63): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(103,54): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(103,54): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(120,66): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(120,66): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(127,62): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(127,62): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(134,90): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(134,90): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(142,44): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(142,44): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(149,55): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(149,55): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(156,83): error CS1002: ; expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+D:\a\DriftClock\DriftClock\src\DriftClock\UI\SettingsForm.cs(156,83): error CS1513: } expected [D:\a\DriftClock\DriftClock\src\DriftClock\DriftClock.csproj]
+    0 Warning(s)
+    20 Error(s)
+
+Time Elapsed 00:00:12.30
